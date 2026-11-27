@@ -8,9 +8,11 @@ import { SucursalesService } from 'src/app/modules/admin/services/sucursales.ser
 import { Producto, VarianteProducto } from 'src/app/modules/shop/models/producto.model';
 import { ProductosService } from 'src/app/modules/shop/services/productos.service';
 import { v4 as uuidv4 } from 'uuid';
-import { Storage, ref, uploadBytes, getDownloadURL } from '@angular/fire/storage';
+import { Storage } from '@angular/fire/storage';
+import { SubirFotoService } from 'src/app/shared/services/subir-foto.service';
 import { AuditoriaService } from 'src/app/shared/services/auditoria.service';
 import Swal from 'sweetalert2';
+import { ajustarAExistente, claveNombre, nombresElegidos } from 'src/app/shared/utils/nombres-catalogo';
 
 
 @Component({
@@ -78,7 +80,8 @@ export class AltaProductoComponent implements OnInit {
   agregandoMarca = false;
   nuevaMarca = '';
 
-  constructor(private fb: FormBuilder, private sucursalService: SucursalesService, private firestore: Firestore, private dialogRef: MatDialogRef<AltaProductoComponent>, private storage: Storage, private auditoria: AuditoriaService) { }
+  constructor(private fb: FormBuilder, private sucursalService: SucursalesService, private firestore: Firestore, private dialogRef: MatDialogRef<AltaProductoComponent>, private storage: Storage, private auditoria: AuditoriaService,
+    private subirFoto: SubirFotoService) { }
 
   /** Registra en auditoría el alta de un producto (o de cada variante) */
   private auditarAlta(id: string, datos: any, detalle: string = '') {
@@ -291,9 +294,9 @@ export class AltaProductoComponent implements OnInit {
         formValue.precioMayorista,
         formValue.moneda,
         formValue.imagen,
-        formValue.rubro,
-        formValue.subrubro,
-        formValue.marca,
+        ajustarAExistente(formValue.rubro, this.rubros),
+        ajustarAExistente(formValue.subrubro, this.subrubros),
+        ajustarAExistente(formValue.marca, this.marcas),
         formValue.destacado,
         formValue.oferta,
         formValue.precioOferta,
@@ -395,9 +398,10 @@ async guardarProducto() {
         destacado: Boolean(this.producto.destacado),
         imagen: this.producto.imagen || '',
         imagenes: fotos,
-        rubro: this.producto.rubro || '',
-        subrubro: this.producto.subrubro || '',
-        marca: this.producto.marca || '',
+        // Si ya existe escrito de otra forma (acentos / mayúsculas), se guarda como el que ya está
+        rubro: ajustarAExistente(this.producto.rubro, this.rubros),
+        subrubro: ajustarAExistente(this.producto.subrubro, this.subrubros),
+        marca: ajustarAExistente(this.producto.marca, this.marcas),
         stockMayorista: Number(this.producto.stockMayorista || 0),
         stockSucursales: this.mapStockSucursales(this.producto.stockSucursales),
         stockMinimo: Number(this.producto.stockMinimo || 0),
@@ -709,14 +713,11 @@ async subirImagenProducto(): Promise<string | null> {
   try {
     this.subiendoImagen = true;
 
-    const nombreArchivo = `productos/${Date.now()}_${this.imagenSeleccionada.name}`;
-    const imagenRef = ref(this.storage, nombreArchivo);
+    return await this.subirFoto.subir(this.imagenSeleccionada, 'productos');   // achicada (grande + miniatura)
 
-    await uploadBytes(imagenRef, this.imagenSeleccionada);
-    return await getDownloadURL(imagenRef);
-
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error subiendo imagen', error);
+    if (error?.message) Swal.fire('No se pudo subir la foto', error.message, 'error');
     return null;
   } finally {
     this.subiendoImagen = false;
@@ -800,15 +801,8 @@ async subirImagenProducto(): Promise<string | null> {
       const productosRef = collection(this.firestore, 'productos');
       const snap = await getDocs(productosRef);
 
-      const rubrosNormalizados = snap.docs
-        .map(doc => {
-          const data = doc.data() as any;
-          return this.normalizarTexto(data.rubro);
-        })
-        .filter(rubro => rubro !== '');
-
-      this.rubros = [...new Set(rubrosNormalizados)]
-        .sort((a, b) => a.localeCompare(b));
+      // Un solo nombre por cada forma de escribirlo (MÓDULOS / Modulos / MODULOS → el que ya está guardado)
+      this.rubros = nombresElegidos(snap.docs.map(d => d.data()), 'rubro');
 
     } catch (error) {
 
@@ -829,7 +823,8 @@ async subirImagenProducto(): Promise<string | null> {
       .trim()
       .toLowerCase()
       .replace(/\s+/g, ' ')
-      .replace(/\b\w/g, letra => letra.toUpperCase());
+      // Mayúscula al principio de cada palabra (sin \b: con acentos partía la palabra, "MóDulos")
+      .replace(/(^|\s)(\S)/g, (_, espacio, letra) => espacio + letra.toUpperCase());
   }
 
 
@@ -852,14 +847,14 @@ async subirImagenProducto(): Promise<string | null> {
 
   confirmarNuevoRubro(): void {
 
-    const rubro = this.normalizarTexto(this.nuevoRubro);
+    const rubro = ajustarAExistente(this.normalizarTexto(this.nuevoRubro), this.rubros);   // si ya existe (con o sin acento), se usa el que está
 
     if (!rubro) {
       return;
     }
 
     const existe = this.rubros.some(
-      r => r.toLowerCase() === rubro.toLowerCase()
+      r => claveNombre(r) === claveNombre(rubro)
     );
 
     if (!existe) {
@@ -884,15 +879,8 @@ async subirImagenProducto(): Promise<string | null> {
       const productosRef = collection(this.firestore, 'productos');
       const snap = await getDocs(productosRef);
 
-      const subrubrosNormalizados = snap.docs
-        .map(doc => {
-          const data = doc.data() as any;
-          return this.normalizarTexto(data.subrubro);
-        })
-        .filter(subrubro => subrubro !== '');
-
-      this.subrubros = [...new Set(subrubrosNormalizados)]
-        .sort((a, b) => a.localeCompare(b));
+      // Un solo nombre por cada forma de escribirlo (MÓDULOS / Modulos / MODULOS → el que ya está guardado)
+      this.subrubros = nombresElegidos(snap.docs.map(d => d.data()), 'subrubro');
 
     } catch (error) {
 
@@ -921,14 +909,14 @@ async subirImagenProducto(): Promise<string | null> {
 
   confirmarNuevoSubrubro(): void {
 
-    const subrubro = this.normalizarTexto(this.nuevoSubrubro);
+    const subrubro = ajustarAExistente(this.normalizarTexto(this.nuevoSubrubro), this.subrubros);   // si ya existe (con o sin acento), se usa el que está
 
     if (!subrubro) {
       return;
     }
 
     const existe = this.subrubros.some(
-      s => s.toLowerCase() === subrubro.toLowerCase()
+      s => claveNombre(s) === claveNombre(subrubro)
     );
 
     if (!existe) {
@@ -953,15 +941,8 @@ async subirImagenProducto(): Promise<string | null> {
       const productosRef = collection(this.firestore, 'productos');
       const snap = await getDocs(productosRef);
 
-      const marcasNormalizadas = snap.docs
-        .map(doc => {
-          const data = doc.data() as any;
-          return this.normalizarTexto(data.marca);
-        })
-        .filter(marca => marca !== '');
-
-      this.marcas = [...new Set(marcasNormalizadas)]
-        .sort((a, b) => a.localeCompare(b));
+      // Un solo nombre por cada forma de escribirlo (MÓDULOS / Modulos / MODULOS → el que ya está guardado)
+      this.marcas = nombresElegidos(snap.docs.map(d => d.data()), 'marca');
 
     } catch (error) {
 
@@ -990,14 +971,14 @@ async subirImagenProducto(): Promise<string | null> {
 
   confirmarNuevaMarca(): void {
 
-    const marca = this.normalizarTexto(this.nuevaMarca);
+    const marca = ajustarAExistente(this.normalizarTexto(this.nuevaMarca), this.marcas);   // si ya existe (con o sin acento), se usa el que está
 
     if (!marca) {
       return;
     }
 
     const existe = this.marcas.some(
-      m => m.toLowerCase() === marca.toLowerCase()
+      m => claveNombre(m) === claveNombre(marca)
     );
 
     if (!existe) {
@@ -1035,14 +1016,14 @@ async subirImagenProducto(): Promise<string | null> {
 
   confirmarNuevoRubroForm(): void {
 
-    const rubro = this.normalizarTexto(this.nuevoRubro);
+    const rubro = ajustarAExistente(this.normalizarTexto(this.nuevoRubro), this.rubros);   // si ya existe (con o sin acento), se usa el que está
 
     if (!rubro) {
       return;
     }
 
     const existe = this.rubros.some(
-      r => r.toLowerCase() === rubro.toLowerCase()
+      r => claveNombre(r) === claveNombre(rubro)
     );
 
     if (!existe) {
@@ -1079,14 +1060,14 @@ async subirImagenProducto(): Promise<string | null> {
 
   confirmarNuevoSubrubroForm(): void {
 
-    const subrubro = this.normalizarTexto(this.nuevoSubrubro);
+    const subrubro = ajustarAExistente(this.normalizarTexto(this.nuevoSubrubro), this.subrubros);   // si ya existe (con o sin acento), se usa el que está
 
     if (!subrubro) {
       return;
     }
 
     const existe = this.subrubros.some(
-      s => s.toLowerCase() === subrubro.toLowerCase()
+      s => claveNombre(s) === claveNombre(subrubro)
     );
 
     if (!existe) {
@@ -1123,14 +1104,14 @@ async subirImagenProducto(): Promise<string | null> {
 
   confirmarNuevaMarcaForm(): void {
 
-    const marca = this.normalizarTexto(this.nuevaMarca);
+    const marca = ajustarAExistente(this.normalizarTexto(this.nuevaMarca), this.marcas);   // si ya existe (con o sin acento), se usa el que está
 
     if (!marca) {
       return;
     }
 
     const existe = this.marcas.some(
-      m => m.toLowerCase() === marca.toLowerCase()
+      m => claveNombre(m) === claveNombre(marca)
     );
 
     if (!existe) {

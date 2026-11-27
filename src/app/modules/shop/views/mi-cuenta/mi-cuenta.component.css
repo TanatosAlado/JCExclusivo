@@ -260,7 +260,9 @@
   margin: 0 0 6px;
 }
 
-.items li { padding: 2px 0; }
+.items li { padding: 2px 0; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.items .item-nombre { min-width: 0; overflow-wrap: anywhere; }
+.items .item-pagado { flex-shrink: 0; font-weight: 600; color: var(--tinta); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .items .cant { font-weight: 700; color: var(--tinta); margin-right: 4px; }
 
 .dato { margin: 2px 0; }
@@ -527,6 +529,17 @@
 .rep-datos { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: 0.82rem; color: #555; }
 .rep-datos i { margin-right: 3px; opacity: 0.7; }
 .rep-link { display: inline-block; margin-top: 8px; font-size: 0.85rem; text-decoration: none; }
+/* 🛡 Garantía de la reparación */
+.rep-garantia {
+  display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap;
+  margin-top: 8px; padding: 6px 10px; border-radius: 8px; font-size: 0.85rem;
+  background: #f3f4f6; color: #5b6170;
+}
+.rep-garantia i { opacity: 0.8; }
+.rep-garantia small { color: inherit; opacity: 0.8; }
+.rep-garantia.gar-vigente { background: #e7f5ec; color: #146c43; }
+.rep-garantia.gar-pendiente { background: #eef4fc; color: #1f4f8a; }
+.rep-garantia.gar-vencida { background: #fdf0e7; color: #9a4a12; }
 @media (max-width: 576px) {
   .rep-cabecera { flex-wrap: wrap; }
   .rep-estado { width: 100%; padding-left: 46px; }

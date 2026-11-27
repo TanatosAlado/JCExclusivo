@@ -21,5 +21,20 @@ export interface InfoEmpresa {
   dolarJC?: number;
   descuentoEnEfectivo?: number;
   descuentoEnTransferencia?: number;
+  /** 💳 Ofrecer Mercado Pago en la tienda (minoristas). Prenderlo cuando las claves ya están cargadas. */
+  mercadoPagoActivo?: boolean;
+  /** 🔧 Página "Servicio técnico": intro, servicios, garantías y nota (ver shared/utils/servicio-tecnico.ts) */
+  servicioTecnico?: import('../utils/servicio-tecnico').ServicioTecnicoInfo;
+  /** 🦶 Footer de la tienda (editable en Gestiones → Empresa) */
+  nosotros?: string;
+  direccion?: string;
+  ciudad?: string;
+  /** Si está vacío, no se muestran horarios */
+  horarios?: string;
+  instagram?: string;
+  facebook?: string;
+  /** 👋 Mensaje que pasa por la pestaña del navegador cuando el cliente se va a otra (Gestiones → Empresa) */
+  mensajePestanaActivo?: boolean;
+  mensajePestana?: string;
   // Se pueden agregar mas campos.
 }

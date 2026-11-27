@@ -8,7 +8,7 @@ import {
   where,
   runTransaction
 } from '@angular/fire/firestore';
-import { Storage, ref, uploadBytes, getDownloadURL } from '@angular/fire/storage';
+import { SubirFotoService } from 'src/app/shared/services/subir-foto.service';
 import { AuditoriaService, UsuarioRegistro } from 'src/app/shared/services/auditoria.service';
 
 /**
@@ -25,7 +25,8 @@ import { AuditoriaService, UsuarioRegistro } from 'src/app/shared/services/audit
  * Un equipo vendido NO se borra: queda para consultar la garantía por IMEI.
  */
 
-export type EstadoEquipo = 'disponible' | 'vendido' | 'preparacion';
+/** 'reservado': un cliente dejó una seña (Despacho). No se ve en la tienda ni se vende hasta usar o cancelar la seña. */
+export type EstadoEquipo = 'disponible' | 'vendido' | 'preparacion' | 'reservado';
 
 /** Se puede modificar / dar de baja (no se vendió) */
 export function esEditable(e: { estado?: any } | null | undefined): boolean {
@@ -95,6 +96,8 @@ export interface Equipo {
   actualizado?: { fecha: string; usuario: UsuarioRegistro | null } | null;
   venta?: any;                  // datos de la venta (etapa 2)
   canje?: CanjeEquipo | null;   // si entró por plan canje en Despacho
+  /** 💚 Seña que lo reserva (solo con estado 'reservado') */
+  reserva?: { saldoFavorId: string; numero: number; cliente: string; fecha: string } | null;
 }
 
 /** Lo que se carga en el formulario */
@@ -239,7 +242,7 @@ export class EquiposService {
 
   constructor(
     private firestore: Firestore,
-    private storage: Storage,
+    private subidorFotos: SubirFotoService,
     private auditoria: AuditoriaService
   ) { }
 
@@ -273,11 +276,8 @@ export class EquiposService {
   /** Sube la foto a Storage y devuelve la URL */
   async subirFoto(file: File): Promise<string> {
     if (!file.type?.startsWith('image/')) throw new EquipoError('El archivo tiene que ser una imagen.');
-    if (file.size > 10 * 1024 * 1024) throw new EquipoError('La foto no puede pesar más de 10 MB.');
-    const limpio = file.name.replace(/[^\w.\-]+/g, '_').slice(-60);
-    const storageRef = ref(this.storage, `equipos/${Date.now()}_${limpio}`);
-    await uploadBytes(storageRef, file);
-    return await getDownloadURL(storageRef);
+    if (file.size > 25 * 1024 * 1024) throw new EquipoError('La foto no puede pesar más de 25 MB.');
+    return this.subidorFotos.subir(file, 'equipos');   // achicada (grande + miniatura)
   }
 
   // =====================================================

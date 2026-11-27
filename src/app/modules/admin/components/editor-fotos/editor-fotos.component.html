@@ -11,7 +11,7 @@
   <div class="miniaturas" *ngIf="lista.length">
     <div class="mini" *ngFor="let f of lista; let i = index; let primera = first; let ultima = last" [class.activa]="i === seleccionada">
       <button type="button" class="mini-img" (click)="seleccionada = i" [title]="primera ? 'Foto principal' : 'Ver foto ' + (i + 1)">
-        <img [src]="f" [alt]="'Foto ' + (i + 1)">
+        <img [appMiniatura]="f" [alt]="'Foto ' + (i + 1)">
         <span *ngIf="primera" class="estrella">★</span>
       </button>
       <div class="mini-acciones">

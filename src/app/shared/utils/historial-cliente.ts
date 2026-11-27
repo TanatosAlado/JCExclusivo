@@ -9,6 +9,8 @@
  */
 
 import { textoPagos } from 'src/app/modules/despacho/services/pagos';
+import { factorProductos } from 'src/app/modules/despacho/services/devoluciones';
+import { esItemEquipo } from 'src/app/shared/utils/equipos-tienda';
 
 export type TipoCompra = 'web' | 'local' | 'reparacion' | 'cuenta';
 export type EstadoCompra = 'pendiente' | 'finalizado' | 'cancelado' | 'anulado' | 'pagado' | null;
@@ -20,11 +22,16 @@ export interface CompraHistorial {
   fecha: Date | null;
   total: number;
   estado: EstadoCompra;
-  items: { nombre: string; cantidad: number }[];
+  items: ItemCompra[];
   detalles: string[];          // entrega, forma de pago, etc.
   /** 💳 Pedido web con pago por transferencia pendiente: link para ver el pago / subir el comprobante */
   linkPago?: string | null;
+  /** Texto del botón del link (por defecto: ver el pago / subir comprobante) */
+  textoLinkPago?: string | null;
 }
+
+/** Un artículo de la compra. pagado = lo que pagó por ese renglón (con los descuentos del ticket repartidos); null si no se sabe */
+export interface ItemCompra { nombre: string; cantidad: number; pagado: number | null; }
 
 /** Colecciones de pedidos web → estado que ve el cliente */
 export const COLECCIONES_PEDIDOS: { coleccion: string; estado: EstadoCompra }[] = [
@@ -53,12 +60,68 @@ export function fechaDe(fecha: any): Date | null {
 
 const num = (v: any) => Number(v) || 0;
 
-function itemsDeCarrito(carrito: any[]): { nombre: string; cantidad: number }[] {
-  return (carrito || []).map(i => ({
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Precio de lista del renglón del carrito, en pesos (null si el pedido no guardó el precio) */
+function brutoItemWeb(i: any, p: any): number | null {
+  const precio = Number(i?.precioFinal ?? i?.precio);
+  if (!(precio >= 0) || (i?.precioFinal == null && i?.precio == null)) return null;
+  let unitario = precio;
+  if (i?.moneda === 'USD') {
+    const dolar = num(i?.cotizacionDolar) || (esItemEquipo(i) ? num(p?.cotizacionDolarJC) : 0) || num(p?.cotizacionDolar);
+    if (!dolar) return null;
+    unitario = precio * dolar;
+  }
+  return unitario * (num(i?.cantidad) || 1);
+}
+
+/**
+ * Artículos de un pedido web con lo que pagó por cada uno.
+ * Los descuentos del pedido (cupón, puntos, transferencia) son solo sobre productos: se reparten
+ * entre ellos en proporción a su precio. Los equipos van a precio de lista.
+ */
+export function itemsDeCarrito(carrito: any[], p: any = null): ItemCompra[] {
+  const lista = carrito || [];
+  const brutos = lista.map(i => brutoItemWeb(i, p));
+  const conocidos = brutos.every(b => b != null);
+  let factor = 1;
+  if (conocidos && p?.total != null) {
+    const equipos = lista.reduce((a, i, k) => a + (esItemEquipo(i) ? (brutos[k] as number) : 0), 0);
+    const productos = lista.reduce((a, i, k) => a + (esItemEquipo(i) ? 0 : (brutos[k] as number)), 0);
+    if (productos > 0) factor = Math.min(1, Math.max(0, num(p.total) - equipos) / productos);
+  }
+  return lista.map((i, k) => ({
     nombre: String(i?.nombre || i?.descripcion || 'Producto') +
       (i?.modelo ? ` · ${i.modelo}` : ''),
-    cantidad: num(i?.cantidad) || 1
+    cantidad: num(i?.cantidad) || 1,
+    pagado: !conocidos ? null : r2((brutos[k] as number) * (esItemEquipo(i) ? 1 : factor))
   }));
+}
+
+/**
+ * Artículos de un ticket del local con lo que pagó por cada uno.
+ * Compras: los descuentos del ticket (cupón, medio de pago, puntos...) se reparten entre los productos
+ * como en las devoluciones; a los equipos se les resta su descuento propio en proporción.
+ * Reparaciones y devoluciones: el importe del renglón tal cual.
+ */
+export function itemsDeVenta(v: any): ItemCompra[] {
+  const items: any[] = v?.items || [];
+  const nombre = (i: any) => String(i?.nombre || 'Producto');
+  const cantidad = (i: any) => num(i?.cantidad) || 1;
+  if (v?.tipoVenta === 'reparacion' || v?.tipoVenta === 'devolucion' || v?.tipoVenta === 'sena' || v?.tipoVenta === 'devolucionsena') {
+    return items.map(i => ({ nombre: nombre(i), cantidad: cantidad(i), pagado: i?.subtotal != null ? r2(num(i.subtotal)) : null }));
+  }
+  const esEquipo = (i: any) => i?.tipo === 'equipo' || !!i?.equipoId;
+  const fp = factorProductos(v);
+  const brutoEquipos = items.filter(esEquipo).reduce((a, i) => a + num(i.subtotal), 0);
+  const fe = brutoEquipos > 0 ? Math.max(0, brutoEquipos - num(v?.descuentoEquipos)) / brutoEquipos : 1;
+  const hayProductos = items.some(i => !esEquipo(i) && num(i?.subtotal) > 0);
+  return items.map(i => {
+    if (i?.subtotal == null) return { nombre: nombre(i), cantidad: cantidad(i), pagado: null };
+    const bruto = num(i.subtotal);
+    const f = esEquipo(i) ? fe : (bruto > 0 && hayProductos ? fp : 1);
+    return { nombre: nombre(i), cantidad: cantidad(i), pagado: r2(bruto * f) };
+  });
 }
 
 function textoEntrega(entrega: any): string {
@@ -89,10 +152,31 @@ export function compraDePedido(p: any, estado: EstadoCompra): CompraHistorial {
     fecha: fechaDe(p?.fecha),
     total: num(p?.total),
     estado,
-    items: itemsDeCarrito(p?.carrito),
-    detalles: [entrega && `Entrega: ${entrega}`, pago && `Pago: ${pago}`, textoPagoTransferencia(p?.pagoTransferencia)].filter(Boolean) as string[],
-    linkPago: estado === 'pendiente' && p?.pagoTransferencia && p.pagoTransferencia.estado !== 'aprobado' && p?.id ? `/pedido/${p.id}` : null
+    items: itemsDeCarrito(p?.carrito, p),
+    detalles: [entrega && `Entrega: ${entrega}`, pago && `Pago: ${pago}`, textoPagoTransferencia(p?.pagoTransferencia), textoPagoMP(p?.pagoMercadoPago),
+      p?.cobroDespacho && p.cobroDespacho.anulado !== true
+        ? `Pagado en el local${p.cobroDespacho.nroTicket ? ' · ticket ' + String(p.cobroDespacho.nroTicket).padStart(8, '0') : ''}` : null
+    ].filter(Boolean) as string[],
+    linkPago: estado === 'pendiente' && p?.id && (
+      (p?.pagoTransferencia && p.pagoTransferencia.estado !== 'aprobado') ||
+      (p?.pagoMercadoPago && ['iniciado', 'rechazado'].includes(p.pagoMercadoPago.estado))
+    ) ? `/pedido/${p.id}` : null,
+    textoLinkPago: p?.pagoMercadoPago ? '💳 Pagar con Mercado Pago' : null
   };
+}
+
+/** Estado del pago con Mercado Pago para el detalle de la compra */
+function textoPagoMP(mp: any): string | null {
+  if (!mp?.estado) return null;
+  const t: Record<string, string> = {
+    'iniciado': 'Mercado Pago: falta pagar',
+    'pendiente': 'Mercado Pago: pago en revisión',
+    'aprobado': 'Mercado Pago: pagado',
+    'rechazado': 'Mercado Pago: pago rechazado' + (mp.motivoRechazo ? ` (${mp.motivoRechazo})` : ''),
+    'vencido': 'Mercado Pago: venció sin pagar (pedido cancelado)',
+    'devuelto': 'Mercado Pago: pago devuelto'
+  };
+  return t[mp.estado] || null;
 }
 
 /** Estado del pago por transferencia para el detalle de la compra */
@@ -111,7 +195,12 @@ export function compraDeVenta(v: any, moneda: (n: number) => string): CompraHist
   const tipo: TipoCompra = v?.tipoVenta === 'reparacion' ? 'reparacion'
     : v?.tipoVenta === 'cobrocuenta' || v?.tipoVenta === 'cobrocuota' || v?.tipoVenta === 'refinanciacion' ? 'cuenta' : 'local';
   const ticket = nroTicket(v);
-  const base = v?.tipoVenta === 'devolucion'
+  const senaNro = v?.saldoFavor?.numero ? ' Nº ' + String(v.saldoFavor.numero).padStart(6, '0') : '';
+  const base = v?.tipoVenta === 'sena'
+    ? `Seña${senaNro}`
+    : v?.tipoVenta === 'devolucionsena'
+    ? `Devolución de seña${senaNro}`
+    : v?.tipoVenta === 'devolucion'
     ? `Devolución de productos${v?.ventaOriginal?.nroTicket ? ' · ticket ' + String(v.ventaOriginal.nroTicket).padStart(8, '0') : ''}`
     : tipo === 'reparacion'
     ? (Array.isArray(v?.ordenes) && v.ordenes.length > 1
@@ -119,10 +208,7 @@ export function compraDeVenta(v: any, moneda: (n: number) => string): CompraHist
       : `Reparación${v?.orden?.numeroOrden ? ' · orden #' + v.orden.numeroOrden : ''}`)
     : tipo === 'cuenta' ? (v?.tipoVenta === 'refinanciacion' ? 'Refinanciación del crédito de la casa' : v?.tipoVenta === 'cobrocuota' ? 'Pago de cuota (crédito de la casa)' : 'Pago de cuenta corriente') : 'Compra en el local';
 
-  const items = tipo === 'cuenta' ? [] : (v?.items || []).map((i: any) => ({
-    nombre: String(i?.nombre || 'Producto'),
-    cantidad: num(i?.cantidad) || 1
-  }));
+  const items = tipo === 'cuenta' ? [] : itemsDeVenta(v);
 
   const pagos = textoPagos(v, moneda);
   const detalles = [
@@ -177,7 +263,8 @@ export function armarHistorial(
     lista.push(compraDePedido(h, null));
   }
 
-  for (const v of ventas || []) lista.push(compraDeVenta(v, moneda));
+  // 🛍️ El cobro en el local de un pedido web no se muestra aparte: el pedido ya está en la lista
+  for (const v of ventas || []) if (v?.tipoVenta !== 'pedidoweb') lista.push(compraDeVenta(v, moneda));
 
   return lista.sort((a, b) => (b.fecha?.getTime() || 0) - (a.fecha?.getTime() || 0));
 }

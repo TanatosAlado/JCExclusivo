@@ -975,3 +975,75 @@
 .tabla-pendientes .col-check .candado { font-size: 0.65rem; color: #8a8f98; margin-left: 3px; }
 .tabla-pendientes tr.fila-tildable { cursor: pointer; }
 .tabla-pendientes tr.fila-tildable:hover td { background: #f3f7ff; }
+
+
+/* 🛍️ Cobro de pedidos web */
+.pedidos-web-modal { max-width: 680px; }
+.pe-lista { display: flex; flex-direction: column; gap: 6px; max-height: 55vh; overflow-y: auto; }
+.pedidos-web-modal .pe-fila {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+  padding: 10px 12px; border: 1px solid #e3e7ee; border-radius: 10px; background: #fff; color: #1f2937; cursor: pointer;
+}
+.pedidos-web-modal .pe-fila:hover:not(:disabled) { border-color: #204977; background: #f6f9fc; }
+.pedidos-web-modal .pe-fila.deshabilitado { opacity: 0.6; cursor: not-allowed; }
+.pe-nro { font-weight: 700; color: #204977; min-width: 56px; }
+.pe-info { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.pe-cliente { font-weight: 600; overflow-wrap: anywhere; }
+.pe-meta { font-size: 0.8rem; color: #6b7280; }
+.pe-total { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pe-items td, .pe-items th { font-size: 0.88rem; }
+.estado-pago-web { align-self: flex-start; margin-top: 2px; padding: 1px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 600; background: #eceef2; color: #444; }
+.estado-pago-web.esperando { background: #fff3cd; color: #7a5200; }
+.estado-pago-web.por-verificar { background: #cff4fc; color: #055160; }
+.estado-pago-web.aprobado { background: #d1e7dd; color: #0f5132; }
+.estado-pago-web.rechazado { background: #f8d7da; color: #842029; }
+@media (max-width: 576px) {
+  .pedidos-web-modal .pe-fila { flex-wrap: wrap; }
+  .pe-total { margin-left: auto; }
+}
+
+/* 📦 Preparación: los "Listos para facturar" resaltados */
+.pedidos-web-modal .pe-fila.listo { border-color: #75b798; background: #f1faf4; box-shadow: inset 4px 0 0 #198754; }
+.pe-prep { align-self: flex-start; margin-top: 2px; padding: 1px 8px; border-radius: 999px; font-size: .72rem; font-weight: 600; background: #eceef2; color: #444; }
+.pe-prep.listo { background: #d1e7dd; color: #0f5132; }
+
+/* 📲 Plan canje: el campo del monto en su propia fila (entran 7+ dígitos al lado del botón Tasar) */
+.bloque-credito .campo.campo-canje { flex: 1 1 100%; }
+.bloque-credito .campo-canje .paga-con input { min-width: 140px; flex: 1 1 auto; font-size: 1rem; }
+.diferencia-canje {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #e8f5e9;
+  border: 1px solid #b7dfc0;
+  font-size: .9rem;
+}
+
+/* 💵 Plan canje en pesos o dólares */
+.bloque-credito .campo-canje .moneda-canje { flex: 0 0 auto; width: auto; min-width: 74px; margin-right: 4px; }
+.conversion-canje { margin-top: 2px; }
+
+/* 💚 Señas y notas de crédito */
+.panel-saldos { border-color: #b7dfc6; }
+.panel-saldos .saldo-item {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+  padding: 6px 0; border-bottom: 1px dashed #dfe8e2;
+}
+.panel-saldos .saldo-item:last-of-type { border-bottom: 0; }
+.aviso-reservado { background: #eef8f1; border-radius: 6px; padding: 6px 8px; }
+.senas-modal .lista-equipos-sena { max-height: 240px; }
+.senas-modal .item-cuenta.elegido { background: #eef8f1; box-shadow: inset 3px 0 0 #1f8a4c; }
+.senas-modal .item-saldo { cursor: default; }
+.senas-modal .campo-canje .paga-con input { min-width: 140px; flex: 1 1 auto; }
+.senas-modal .moneda-canje { flex: 0 0 auto; width: auto; min-width: 74px; margin-right: 4px; }
+
+/* ➕ Productos que se agregan a un pedido web al retirar */
+.pe-agregar { border-top: 1px dashed #dde3ea; padding-top: 8px; }
+.pe-resultados { border: 1px solid #e3e6eb; border-radius: 8px; margin-top: 4px; max-height: 220px; overflow-y: auto; }
+.pe-resultado {
+  display: flex; justify-content: space-between; gap: 10px; width: 100%;
+  padding: 6px 10px; border: 0; border-bottom: 1px solid #f0f2f5; background: #fff; text-align: left; font-size: 0.9rem;
+}
+.pe-resultado:last-child { border-bottom: 0; }
+.pe-resultado:hover:not(:disabled) { background: #f4f8ff; }
+.pe-resultado:disabled { opacity: 0.55; }

@@ -108,7 +108,7 @@ export class MiCuentaService {
     const pendientes = todos.filter(m => m.tipo === 'cargo' && !m.anulado && m.pendiente > 0.004)
       .sort((a, b) => String(a.fecha || '').localeCompare(String(b.fecha || '')));
     return {
-      saldo: Math.max(0, Number(c.saldo) || 0),
+      saldo: Math.round((Number(c.saldo) || 0) * 100) / 100,   // negativo = saldo a favor
       totalCompras: Math.round(comprado * 100) / 100,
       totalPagos: Math.round(pagado * 100) / 100,
       ultimaCompra: ultimaCompra || c.ultimaCompra || null,

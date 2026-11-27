@@ -74,7 +74,7 @@
 tr.inactivo td { color: #999; }
 tr.seleccionado td { background: #eef4fc; }
 
-.acciones button i {
+.acciones button:not(.accion-tabla) i {
   font-size: 0.95rem;
   color: #555;
 }

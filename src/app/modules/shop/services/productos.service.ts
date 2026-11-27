@@ -6,6 +6,18 @@ import { ProductosCacheService } from '../../despacho/services/productos-cache.s
 import { AuditoriaService } from 'src/app/shared/services/auditoria.service';
 import { fotosDe } from 'src/app/shared/utils/fotos';
 
+
+/** Variante que no se pudo guardar al editar un producto (el resto sí se guardó) */
+export interface VarianteOmitida {
+  id: string | null;
+  detalle: string;
+  motivo: string;
+}
+
+export interface ResultadoGuardadoProducto {
+  omitidas: VarianteOmitida[];
+}
+
 @Injectable({
   providedIn: 'root'
 })
@@ -115,10 +127,15 @@ export class ProductosService {
   }
 
   /** Actualiza el producto (y sus variantes) y lo registra en auditoría */
-  async actualizarProducto(producto: Producto): Promise<void> {
+  /**
+   * Guarda el producto y sus variantes. Si alguna variante no se pudo guardar (por ejemplo, porque
+   * otra persona la quitó mientras estaba abierta la edición), NO corta: sigue con las demás y
+   * devuelve cuáles quedaron afuera para avisar.
+   */
+  async actualizarProducto(producto: Producto): Promise<ResultadoGuardadoProducto> {
     const antes = await this.auditoria.capturar('productos', producto.id);
 
-    await this.actualizarProductoSinAuditar(producto);
+    const resultado = await this.actualizarProductoSinAuditar(producto);
 
     this.auditoria.registrar({
       accion: 'modificar',
@@ -127,11 +144,15 @@ export class ProductosService {
       descripcion: `Modificó el producto "${producto.descripcion || antes?.descripcion || ''}"` +
         (producto.variantes?.length ? ` (con ${producto.variantes.length} variantes)` : ''),
       antes,
-      despues: this.datosAuditables(producto)
+      despues: this.datosAuditables(producto),
+      ...(resultado.omitidas.length ? { extra: { variantesOmitidas: resultado.omitidas } } : {})
     });
+
+    return resultado;
   }
 
-  private async actualizarProductoSinAuditar(producto: Producto): Promise<void> {
+  private async actualizarProductoSinAuditar(producto: Producto): Promise<ResultadoGuardadoProducto> {
+    const omitidas: VarianteOmitida[] = [];
 
     // =====================================================
     // 1️⃣ ACTUALIZAR EL DOCUMENTO ACTUAL
@@ -187,7 +208,13 @@ export class ProductosService {
         producto.productoPadre || null,
 
       tipoVariantes:
-        producto.tipoVariantes || 'none'
+        producto.tipoVariantes || 'none',
+
+      // 🎨 Color a elección (familias). Si no viene, no se toca lo que tenga.
+      ...(Array.isArray((producto as any).familiasColor) ? { familiasColor: (producto as any).familiasColor } : {}),
+
+      // 📝 Pedir observaciones al cliente (ej. número de funda)
+      ...(typeof (producto as any).pideObservaciones === 'boolean' ? { pideObservaciones: (producto as any).pideObservaciones } : {})
     };
 
     await updateDoc(
@@ -207,7 +234,7 @@ export class ProductosService {
 
       await this.productosCache.actualizarProducto(producto);
 
-      return;
+      return { omitidas };
     }
 
 
@@ -225,13 +252,22 @@ export class ProductosService {
     // 4️⃣ ACTUALIZAR / CREAR VARIANTES
     // =====================================================
 
+    const idsVigentes = new Set(variantesFirestore.map(v => v.id));
+
     for (const variante of producto.variantes) {
+     try {
 
       // ---------------------------------------------------
       // ✏️ VARIANTE EXISTENTE
       // ---------------------------------------------------
 
       if (variante.id) {
+
+        // La quitaron mientras estaba abierta la edición: se saltea (no se recrea) y se avisa al final
+        if (!idsVigentes.has(variante.id) && variante.id !== producto.id) {
+          omitidas.push({ id: variante.id, detalle: this.detalleVariante(variante), motivo: 'ya no existe (la quitaron mientras se editaba)' });
+          continue;
+        }
 
         const varianteRef = doc(
           this.firestore,
@@ -420,6 +456,15 @@ export class ProductosService {
           nuevaRef.id
         );
       }
+     } catch (err: any) {
+      // Una variante que falla no corta el resto: se anota y se sigue
+      console.error('No se pudo guardar una variante:', variante?.id, err);
+      omitidas.push({
+        id: variante?.id || null,
+        detalle: this.detalleVariante(variante),
+        motivo: err?.code === 'not-found' ? 'ya no existe (la quitaron mientras se editaba)' : (err?.message || 'error al guardar')
+      });
+     }
     }
 
 
@@ -449,6 +494,13 @@ export class ProductosService {
     await this.productosCache.actualizarProducto(
       producto
     );
+
+    return { omitidas };
+  }
+
+  /** Texto corto para avisar qué variante quedó afuera: "16 Pro · #000000 · JC0001" */
+  private detalleVariante(v: any): string {
+    return [v?.modelo, v?.color, String(v?.codigoBarras || '').trim()].filter(Boolean).join(' · ') || (v?.id || 'variante nueva');
   }
 
 
@@ -533,7 +585,13 @@ export class ProductosService {
               ventaMinorista: p.ventaMinorista ?? true,
               stockMayorista: p.stockMayorista ?? 0,
               tipoVariantes: p.tipoVariantes || 'none',
+              // Producto sin variantes: su stock por sucursal (el carrito lo controla con esto)
+              stockSucursales: p.productoPadre ? [] : stockSucursalesArray,
               stockTotal,
+              // 🎨 Color a elección (solo productos sin variantes)
+              familiasColor: !p.productoPadre && Array.isArray(p.familiasColor) ? p.familiasColor : [],
+              // 📝 Observaciones del cliente (ej. número de funda)
+              pideObservaciones: !p.productoPadre && p.pideObservaciones === true,
               variantes: []
             };
           }

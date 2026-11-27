@@ -12,9 +12,13 @@ export interface ResumenCaja {
   /** Lo que entró por cada medio. 'cuentacorriente' = vendido a cuenta: NO es dinero, no entra a la caja */
   porMetodo: {
     efectivo: number; tarjeta: number; transferencia: number; otros: number; cuentacorriente?: number;
+    mercadopago?: number;   // pedidos web pagados con Mercado Pago (entra a la cuenta de Mercado Pago, no a la caja física)
     creditocasa?: number;   // financiado con el crédito de la casa: NO es dinero
     canje?: number;         // equipos usados recibidos en parte de pago: NO es dinero
+    saldofavor?: number;    // 💚 pagado con señas / notas de crédito: NO es dinero (la seña entró el día que se cobró)
   };
+  /** 💚 Señas cobradas (ya incluidas en los medios) y devueltas (ya descontadas de los medios) */
+  senas?: { cobradas: number; cantidad: number; devueltas: number; cantidadDevueltas: number };
   /** Cobros de deudas de cuenta corriente (ya incluidos en efectivo / tarjeta / transferencia) */
   cobrosCuentaCorriente?: number;
   /** Cobros de cuotas del crédito de la casa (ya incluidos en efectivo / tarjeta / transferencia) */
@@ -30,7 +34,10 @@ export interface ResumenCaja {
     depositos: number;
     cantidad: number;
   };
-  efectivoEsperado: number;      // inicial + ventas efectivo + ingresos - retiros - gastos - proveedores - depósitos
+  /** 📲 Plan canje que superó la compra: lo que se le pagó al cliente (en efectivo sale de la caja).
+   *  aFavor: lo que quedó a favor del cliente (cuenta corriente o nota de crédito): no mueve plata. */
+  pagosCanje?: { efectivo: number; transferencia: number; cantidad: number; aFavor?: number };
+  efectivoEsperado: number;      // inicial + ventas efectivo + ingresos - retiros - gastos - proveedores - depósitos - canje pagado en efectivo
   documentosVentas: number;      // total de ventas registradas (control de concurrencia)
   operacionesMovimientos: number; // altas + anulaciones de movimientos (control de concurrencia)
 }
@@ -245,7 +252,8 @@ export class CajaService {
       else if (mov.tipo === 'deposito') movimientos.depositos += importe;
     }
 
-    const porMetodo = { efectivo: 0, tarjeta: 0, transferencia: 0, otros: 0, cuentacorriente: 0, creditocasa: 0, canje: 0 };
+    const porMetodo = { efectivo: 0, tarjeta: 0, transferencia: 0, mercadopago: 0, otros: 0, cuentacorriente: 0, creditocasa: 0, canje: 0, saldofavor: 0 };
+    const senas = { cobradas: 0, cantidad: 0, devueltas: 0, cantidadDevueltas: 0 };
     let cantidadVentas = 0;
     let cantidadAnuladas = 0;
     let totalVendido = 0;
@@ -253,6 +261,7 @@ export class CajaService {
     let cobrosCuotas = 0;
     let descuentosCuotas = 0;
     const devoluciones = { cantidad: 0, total: 0 };
+    const pagosCanje = { efectivo: 0, transferencia: 0, cantidad: 0, aFavor: 0 };
 
     for (const d of snap.docs) {
       const venta: any = d.data();
@@ -269,6 +278,13 @@ export class CajaService {
         for (const pago of pagosDeVenta(venta)) porMetodo[pago.metodo] += pago.monto;
         continue;
       }
+      // 💚 Seña: entra a la caja (por sus medios) pero no es una venta; su devolución sale (importes negativos)
+      if (venta.tipoVenta === 'sena' || venta.tipoVenta === 'devolucionsena') {
+        if (venta.tipoVenta === 'sena') { senas.cantidad++; senas.cobradas += monto; }
+        else { senas.cantidadDevueltas++; senas.devueltas += -monto; }
+        for (const pago of pagosDeVenta(venta)) porMetodo[pago.metodo] += pago.monto;
+        continue;
+      }
       cantidadVentas++;
       // El cobro de una deuda no es una venta nueva (la venta se contó cuando se llevó la mercadería)
       if (esCobroCuenta(venta)) cobrosCuentaCorriente += monto;
@@ -281,6 +297,16 @@ export class CajaService {
       // Una venta puede pagarse con varios medios: cada parte suma a su medio
       for (const pago of pagosDeVenta(venta)) {
         porMetodo[pago.metodo] += pago.monto;
+      }
+
+      // 📲 El equipo del canje valía más que la compra: se le pagó la diferencia al cliente
+      const dif = Number(venta.canje?.diferencia?.monto) || 0;
+      if (dif > 0) {
+        pagosCanje.cantidad++;
+        const medio = venta.canje.diferencia.medio;
+        if (medio === 'transferencia') pagosCanje.transferencia += dif;
+        else if (medio === 'cuentacorriente' || medio === 'notacredito') pagosCanje.aFavor += dif;   // no mueve plata
+        else pagosCanje.efectivo += dif;
       }
     }
 
@@ -295,10 +321,16 @@ export class CajaService {
         efectivo: this.redondear(porMetodo.efectivo),
         tarjeta: this.redondear(porMetodo.tarjeta),
         transferencia: this.redondear(porMetodo.transferencia),
+        mercadopago: this.redondear(porMetodo.mercadopago),
         otros: this.redondear(porMetodo.otros),
         cuentacorriente: this.redondear(porMetodo.cuentacorriente),
         creditocasa: this.redondear(porMetodo.creditocasa),
-        canje: this.redondear(porMetodo.canje)
+        canje: this.redondear(porMetodo.canje),
+        saldofavor: this.redondear(porMetodo.saldofavor)
+      },
+      senas: {
+        cobradas: this.redondear(senas.cobradas), cantidad: senas.cantidad,
+        devueltas: this.redondear(senas.devueltas), cantidadDevueltas: senas.cantidadDevueltas
       },
       cobrosCuentaCorriente: this.redondear(cobrosCuentaCorriente),
       cobrosCuotas: this.redondear(cobrosCuotas),
@@ -312,9 +344,16 @@ export class CajaService {
         depositos: this.redondear(movimientos.depositos),
         cantidad: movimientos.cantidad
       },
+      pagosCanje: {
+        efectivo: this.redondear(pagosCanje.efectivo),
+        transferencia: this.redondear(pagosCanje.transferencia),
+        cantidad: pagosCanje.cantidad,
+        aFavor: this.redondear(pagosCanje.aFavor)
+      },
       efectivoEsperado: this.redondear(
         montoInicial + porMetodo.efectivo + movimientos.ingresos
         - movimientos.retiros - movimientos.gastos - movimientos.proveedores - movimientos.depositos
+        - pagosCanje.efectivo
       ),
       documentosVentas: snap.size,
       operacionesMovimientos

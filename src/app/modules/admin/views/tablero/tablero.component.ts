@@ -347,13 +347,16 @@ export class TableroComponent implements OnInit {
         Sucursal: this.nombreSucursal(v.sucursalId),
         Tipo: v.tipoVenta === 'reparacion' ? 'Reparación' : v.tipoVenta === 'cobrocuenta' ? 'Cobro cuenta corriente'
           : v.tipoVenta === 'cobrocuota' ? 'Cobro cuota crédito' : v.tipoVenta === 'refinanciacion' ? 'Refinanciación crédito'
-          : v.tipoVenta === 'devolucion' ? 'Devolución' : v.credito ? 'Venta a crédito' : 'Venta',
+          : v.tipoVenta === 'pedidoweb' ? `Cobro pedido web #${v.pedido?.nroPedido ?? '?'}`
+          : v.tipoVenta === 'devolucion' ? 'Devolución' : v.tipoVenta === 'sena' ? 'Seña'
+          : v.tipoVenta === 'devolucionsena' ? 'Devolución de seña' : v.credito ? 'Venta a crédito' : 'Venta',
         Cliente: v.cliente?.nombre || 'Consumidor final',
         Lista: v.tipoPrecio || '',
         'Medio de pago': textoPagos(v, n => this.moneda(n)),
         Efectivo: this.montoMedio(v, 'efectivo'),
         Tarjeta: this.montoMedio(v, 'tarjeta'),
         'Transferencia / QR': this.montoMedio(v, 'transferencia'),
+        'Mercado Pago': this.montoMedio(v, 'mercadopago'),
         'A cuenta corriente': this.montoMedio(v, 'cuentacorriente'),
         'Crédito de la casa': this.montoMedio(v, 'creditocasa'),
         'Plan canje': this.montoMedio(v, 'canje'),
@@ -485,7 +488,7 @@ export class TableroComponent implements OnInit {
       x.cantidad += c; x.monto += m; mapa.set(n, x);
     };
     this.datos.ventas
-      .filter(v => (!suc || v.sucursalId === suc) && !v.anulada && v.tipoVenta !== 'reparacion' && v.tipoVenta !== 'cobrocuenta' && v.tipoVenta !== 'cobrocuota' && v.tipoVenta !== 'refinanciacion')
+      .filter(v => (!suc || v.sucursalId === suc) && !v.anulada && v.tipoVenta !== 'reparacion' && v.tipoVenta !== 'cobrocuenta' && v.tipoVenta !== 'cobrocuota' && v.tipoVenta !== 'refinanciacion' && v.tipoVenta !== 'pedidoweb')
       .filter(v => { const f = new Date(v.fecha); return f >= r.inicio && f <= r.fin; })
       .forEach(v => (v.items || []).forEach((i: any) => sumar(i.nombre || '?', Number(i.cantidad) || 0, Number(i.subtotal) || 0)));
     this.datos.pedidosFinalizados

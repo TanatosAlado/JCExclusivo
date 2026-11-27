@@ -23,6 +23,32 @@
 
       </button>
 
+      <!-- 📉 Productos en el stock mínimo o por debajo -->
+      <button
+        mat-raised-button
+        class="boton-stock-bajo"
+        [class.activo]="soloStockBajo"
+        (click)="alternarStockBajo()"
+        [title]="soloStockBajo ? 'Volver a ver todos los productos' : 'Ver los productos que están en el stock mínimo o por debajo'">
+
+        <mat-icon>{{ soloStockBajo ? 'filter_alt_off' : 'trending_down' }}</mat-icon>
+        Stock bajo
+        <span class="contador-stock-bajo" *ngIf="cantidadStockBajo > 0">{{ cantidadStockBajo }}</span>
+
+      </button>
+
+      <button
+        mat-raised-button
+        class="boton-fotos"
+        (click)="optimizarFotosViejas()"
+        [disabled]="optimizandoFotos"
+        title="Convierte las fotos viejas a un formato liviano para que la tienda cargue más rápido">
+
+        <mat-icon>photo_size_select_large</mat-icon>
+        Optimizar fotos
+
+      </button>
+
       <!-- Acciones Excel -->
       <div class="acciones-excel">
 
@@ -49,6 +75,41 @@
 
       </div>
 
+    </div>
+
+    <!-- 🩹 Variantes dañadas (quedaron sin descripción ni familia) -->
+    <div class="aviso-repetidos aviso-daniados" *ngIf="daniados.length">
+      <mat-icon>healing</mat-icon>
+      <div class="aviso-repetidos-texto">
+        <strong>{{ daniados.length }} variante(s) quedaron sin descripción ni familia</strong>
+        <span>
+          <ng-container *ngFor="let d of daniados; let ultimo = last">
+            {{ d.codigo || '(sin código)' }}{{ d.cambios ? ' → ' + d.descripcion : ' (no encontré su familia: editala a mano)' }}<span *ngIf="!ultimo"> · </span>
+          </ng-container>
+        </span>
+      </div>
+      <button mat-raised-button class="boton-unificar" (click)="repararDaniados()" [disabled]="reparando || !reparablesCantidad">
+        <mat-icon>healing</mat-icon>
+        {{ reparando ? 'Reparando…' : 'Reparar' }}
+      </button>
+    </div>
+
+    <!-- 🏷️ Rubros / subrubros / marcas escritos de más de una forma (MÓDULOS y MODULOS) -->
+    <div class="aviso-repetidos" *ngIf="repetidos.length">
+      <mat-icon>merge_type</mat-icon>
+      <div class="aviso-repetidos-texto">
+        <strong>Hay {{ repetidos.length }} {{ repetidos.length === 1 ? 'nombre escrito' : 'nombres escritos' }} de más de una forma</strong>
+        <span>
+          <ng-container *ngFor="let g of repetidos.slice(0, 4); let ultimo = last">
+            {{ nombreCampo[g.campo] }}: {{ textoVariantes(g) }}<span *ngIf="!ultimo"> · </span>
+          </ng-container>
+          <ng-container *ngIf="repetidos.length > 4"> · y {{ repetidos.length - 4 }} más</ng-container>
+        </span>
+      </div>
+      <button mat-raised-button class="boton-unificar" (click)="unificarRepetidos()" [disabled]="unificando">
+        <mat-icon>done_all</mat-icon>
+        {{ unificando ? 'Unificando…' : 'Unificar' }}
+      </button>
     </div>
 
     <div class="filtros-container">
@@ -185,6 +246,18 @@
 
     </div>
 
+    <!-- 📉 Filtro de stock bajo puesto -->
+    <div class="aviso-stock-bajo" *ngIf="soloStockBajo">
+      <mat-icon>trending_down</mat-icon>
+      <span>
+        Mostrando los productos con el stock <strong>minorista</strong> (sucursales) o el <strong>mayorista</strong>
+        en el mínimo o por debajo (cada uno por separado). Se controlan los que tienen stock mínimo cargado,
+        en los canales donde se venden.
+        <ng-container *ngIf="hayFiltrosActivos()"> Con "Búsqueda / Filtros" lo bajás a Excel para armar el pedido.</ng-container>
+      </span>
+      <button type="button" class="btn btn-sm btn-outline-secondary" (click)="alternarStockBajo()">Ver todos</button>
+    </div>
+
     <div class="tabla-scroll">
       <table mat-table [dataSource]="datasourceProductos" class="mat-elevation-z8" style="width: 100%;">
 
@@ -235,7 +308,14 @@
         <ng-container matColumnDef="stock">
           <th mat-header-cell *matHeaderCellDef class="cabecera"> Stock </th>
           <td mat-cell *matCellDef="let element">
-            {{ element.stockTotal }}
+            <ng-container *ngIf="estadoDe(element) as e">
+              <span class="stock-celda" [ngClass]="claseCanal(e, 'minorista')"
+                [title]="e.minorista.controlado ? 'Minorista (sucursales): ' + e.minorista.total + ' · mínimo ' + e.minimo : 'Minorista sin control (sin mínimo o no se vende minorista)'">
+                {{ element.stockTotal }}
+                <mat-icon *ngIf="claseCanal(e, 'minorista')">{{ e.minorista.total <= 0 ? 'error' : 'warning' }}</mat-icon>
+              </span>
+              <small class="stock-minimo" *ngIf="claseCanal(e, 'minorista')">mín. {{ e.minimo }}</small>
+            </ng-container>
           </td>
         </ng-container>
 
@@ -245,7 +325,14 @@
             Stock Mayorista
           </th>
           <td mat-cell *matCellDef="let element">
-            {{ element.stockMayorista || 0 }}
+            <ng-container *ngIf="estadoDe(element) as e">
+              <span class="stock-celda" [ngClass]="claseCanal(e, 'mayorista')"
+                [title]="e.mayorista.controlado ? 'Mayorista: ' + e.mayorista.total + ' · mínimo ' + e.minimo : 'Mayorista sin control (sin mínimo o no se vende mayorista)'">
+                {{ element.stockMayorista || 0 }}
+                <mat-icon *ngIf="claseCanal(e, 'mayorista')">{{ e.mayorista.total <= 0 ? 'error' : 'warning' }}</mat-icon>
+              </span>
+              <small class="stock-minimo" *ngIf="claseCanal(e, 'mayorista')">mín. {{ e.minimo }}</small>
+            </ng-container>
           </td>
         </ng-container>
 
@@ -265,15 +352,11 @@
         <ng-container matColumnDef="acciones">
           <th mat-header-cell *matHeaderCellDef class="cabecera"> Acciones </th>
           <td mat-cell *matCellDef="let element">
-            <a class="pointer" title="Ver Producto" (click)="verProducto(element)">
-              <i class="fa-solid fa-eye"></i>
-            </a>
-            <a class="pointer" title="Editar Producto" (click)="editarProducto(element)">
-              <i class="fa-solid fa-pen"></i>
-            </a>
-            <a class="pointer" title="Eliminar Producto" (click)="openConfirmDialog(element)">
-              <i class="fa-solid fa-trash"></i>
-            </a>
+            <div class="acciones-tabla">
+              <a class="accion-tabla ver" title="Ver Producto" (click)="verProducto(element)"><i class="fa-solid fa-eye"></i></a>
+              <a class="accion-tabla editar" title="Editar Producto" (click)="editarProducto(element)"><i class="fa-solid fa-pen"></i></a>
+              <a class="accion-tabla eliminar" title="Eliminar Producto" (click)="openConfirmDialog(element)"><i class="fa-solid fa-trash"></i></a>
+            </div>
           </td>
         </ng-container>
 
@@ -289,4 +372,4 @@
       </mat-paginator>
     </div>
   </div>
-</div>
+</div>

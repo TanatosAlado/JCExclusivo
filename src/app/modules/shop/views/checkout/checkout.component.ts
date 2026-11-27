@@ -1,7 +1,8 @@
 import { Component } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, Validators } from '@angular/forms';
 import { Cliente } from 'src/app/modules/auth/models/cliente.model';
-import { Firestore, collection, doc, getDoc, getDocs, runTransaction } from '@angular/fire/firestore';
+import { Firestore, collection, doc, getDoc, getDocs, runTransaction, serverTimestamp } from '@angular/fire/firestore';
+import { MercadoPagoService } from 'src/app/shared/services/mercado-pago.service';
 import { ClientesService } from 'src/app/shared/services/clientes.service';
 import { PedidosService } from 'src/app/shared/services/pedidos.service';
 import { GeneralService } from 'src/app/shared/services/general.service';
@@ -21,7 +22,8 @@ import { itemAnalytics } from 'src/app/shared/utils/analytics-tienda';
 import { disponibleParaRetiro } from 'src/app/modules/admin/models/sucursal.model';
 import { PagoPedidosService } from 'src/app/shared/services/pago-pedidos.service';
 import {
-  DatosTransferencia, EntregaWeb, MetodoPagoWeb, OpcionPagoWeb, datosTransferencia, errorComprobante, opcionesPagoWeb, pagoTransferenciaInicial, textoPagoPedido, textoTamano
+  DatosTransferencia, EntregaWeb, MetodoPagoWeb, OpcionPagoWeb, datosTransferencia, errorComprobante, opcionesPagoWeb, pagoTransferenciaInicial, textoPagoPedido, textoTamano,
+  mercadoPagoActivo, HORAS_PAGO_MP, porcentajeDescuentoPago, textoDescuentoPago
 } from 'src/app/shared/utils/pago-web';
 
 /** Sucursal de la que se descuenta stock por defecto (envíos a domicilio) */
@@ -122,6 +124,11 @@ export class CheckoutComponent {
   showAlertaPago: boolean = false
   direccionEditable = false;
   mostrarModal = false;
+
+  /** ¿Hay algo para comprar? (si no, se muestra "Tu carrito está vacío" en lugar del formulario) */
+  get hayProductos(): boolean {
+    return !!this.clienteEncontrado?.carrito?.length;
+  }
   contador: Contador[] = []
   usarPuntos: boolean = false;
 
@@ -139,7 +146,8 @@ export class CheckoutComponent {
   total: number = 0;
   cuponInvalido: boolean = false;
   infoEmpresa: InfoEmpresa | null = null;
-  montoParaActivar: number = 50000; // Monto mínimo para activar el modo mayorista
+  montoParaActivar: number = 50000; // Monto mínimo para activar el modo mayorista (se pisa con Gestiones → Vouchers)
+  private montosMayoristaCargados = false; // true cuando ya se leyeron los montos de Gestiones
   montoMinimoFuturasCompras: number = 0; // Monto mínimo mayorista luego de activado
 
   // 💳 Pago por transferencia (minoristas e invitados)
@@ -149,6 +157,9 @@ export class CheckoutComponent {
   metodoConfirmado: string | null = null;
   totalConfirmado = 0;
   comprobanteConfirmado: 'ok' | 'error' | null = null;
+  /** 💳 Mercado Pago: si no se pudo abrir el pago al confirmar (el pedido igual quedó) */
+  errorMercadoPago: string | null = null;
+  readonly horasPagoMP = HORAS_PAGO_MP;
   readonly textoTamano = textoTamano;
 
   procesando: boolean = false; // evita doble envío del pedido
@@ -164,7 +175,7 @@ export class CheckoutComponent {
    dolar: number = 0;
    private cotizacionCargada = false;
 
-  constructor(private analytics: AnalyticsService, private infoEmpresaService: InfoEmpresaService, private firestore: Firestore, private fb: FormBuilder, private clienteService: ClientesService, public pedidoService: PedidosService, public generalService: GeneralService, private contadorService: ContadorService, private router: Router, private carritoService: CarritoService, private puntosService: VouchersPuntosService, private sucursalesService: SucursalesService, private pagoPedidos: PagoPedidosService) {
+  constructor(private analytics: AnalyticsService, private infoEmpresaService: InfoEmpresaService, private firestore: Firestore, private fb: FormBuilder, private clienteService: ClientesService, public pedidoService: PedidosService, public generalService: GeneralService, private contadorService: ContadorService, private router: Router, private carritoService: CarritoService, private puntosService: VouchersPuntosService, private sucursalesService: SucursalesService, private pagoPedidos: PagoPedidosService, private mercadoPago: MercadoPagoService) {
 
     this.formCheckout = this.fb.group({
       user: ['', [Validators.required]],
@@ -224,8 +235,9 @@ export class CheckoutComponent {
 
     const valoresMayoristas = await this.puntosService.obtenerMontosMayoristas();
     if (valoresMayoristas) {
-      this.montoParaActivar = valoresMayoristas.minimoPrimeraCompra;
-      this.montoMinimoFuturasCompras = valoresMayoristas.minimoFuturasCompras || 0;
+      this.montoParaActivar = Number(valoresMayoristas.minimoPrimeraCompra) || 0;
+      this.montoMinimoFuturasCompras = Number(valoresMayoristas.minimoFuturasCompras) || 0;
+      this.montosMayoristaCargados = true;
     }
 
   }
@@ -486,6 +498,10 @@ export class CheckoutComponent {
 
     // Monto mínimo mayorista (antes solo se controlaba en el carrito lateral)
     if (cliente.esMayorista) {
+      // Si todavía no se leyeron los montos de Gestiones (o falló la lectura), se reintenta antes de controlar
+      if (!this.montosMayoristaCargados) {
+        try { await this.inicializarValoresPuntos(); } catch (err) { console.error('Error cargando montos mayoristas:', err); }
+      }
       const minimo = cliente.mayoristaActivado ? this.montoMinimoFuturasCompras : this.montoParaActivar;
       const subtotal = this.getTotalPrecio(cliente);
       if (subtotal < minimo) {
@@ -516,6 +532,29 @@ export class CheckoutComponent {
       this.metodoConfirmado = metodo || null;
       this.totalConfirmado = totalPagar;
       this.comprobanteConfirmado = null;
+      this.errorMercadoPago = null;
+
+      // 💳 Mercado Pago: se arma el pago y se lleva al cliente a pagar
+      if (metodo === 'mercadopago') {
+        this.analytics.compra({ nroPedido, valor: totalCompra, items: itemsCompra, cupon: cuponCompra, envio: envioCompra });
+        Swal.fire({
+          title: 'Te llevamos a Mercado Pago…',
+          html: `Tu pedido <strong>#${nroPedido}</strong> ya quedó registrado.`,
+          allowOutsideClick: false, showConfirmButton: false,
+          didOpen: () => Swal.showLoading()
+        });
+        try {
+          const r = await this.mercadoPago.crearPago(pedidoId);
+          if (r.link) { this.mercadoPago.irAPagar(r.link); return; }
+          Swal.close();
+        } catch (e: any) {
+          Swal.close();
+          this.errorMercadoPago = e?.message || 'No pudimos abrir Mercado Pago.';
+        }
+        this.abrirModal();
+        return;
+      }
+
       this.abrirModal();
 
       // 💳 Comprobante elegido en el checkout: se sube ahora (si falla, el pedido igual quedó y lo puede subir después)
@@ -607,6 +646,13 @@ export class CheckoutComponent {
           this.calcularTotales(cliente, this.usarPuntos, this.valorMonetarioPorPunto, this.cuponAplicado).descuentoTransferencia, total,
           this.transferenciaMinorista)
       : null;
+
+    const esMercadoPago = !esMayorista && this.showOpcionesPago && this.opcionPagoSeleccionada === 'mercadopago';
+    const descuentoMedioPago = this.showOpcionesPago && this.porcentajeAplicado > 0 ? {
+      metodo: this.opcionPagoSeleccionada,
+      porcentaje: this.porcentajeAplicado,
+      monto: this.calcularTotales(cliente, this.usarPuntos, this.valorMonetarioPorPunto, this.cuponAplicado).descuentoTransferencia
+    } : null;
 
     const sucursalADescontar =
       this.radioButtonSeleccionado === 'local' && this.sucursalSeleccionada
@@ -786,8 +832,15 @@ export class CheckoutComponent {
         puntosUsados: puntosGastados,
         puntosGanados: puntosGanados,
         metodoPago: this.showOpcionesPago ? (this.opcionPagoSeleccionada || null) : null,
+        // Descuento por medio de pago (transferencia o efectivo al retirar): para que en el local se cobre con ese medio
+        ...(descuentoMedioPago ? { descuentoMedioPago } : {}),
         ...(pagoTransferencia ? { pagoTransferencia } : {})
       });
+      // 💳 Mercado Pago: el pago arranca "iniciado"; la hora la pone el servidor (vence a las 24 h).
+      // (Va después de limpiarParaFirestore: serverTimestamp no se puede copiar como JSON)
+      if (esMercadoPago) {
+        (unPedido as any).pagoMercadoPago = { estado: 'iniciado', monto: total, creado: serverTimestamp() };
+      }
       tx.set(pedidoRef, unPedido);
 
       // 📱 Equipos: quedan vendidos (reservados por el pedido web). Si se cancela el pedido, vuelven a la venta.
@@ -1162,9 +1215,22 @@ export class CheckoutComponent {
     return p > 0 ? Math.min(p, 100) : 0;
   }
 
-  /** % que se aplica ahora (solo minoristas / invitados que eligen transferencia) */
+  /** % de descuento por pagar en efectivo al retirar (Gestiones → Empresa → "Descuento en efectivo") */
+  get porcentajeEfectivo(): number {
+    const p = Number(this.infoEmpresa?.descuentoEnEfectivo) || 0;
+    return p > 0 ? Math.min(p, 100) : 0;
+  }
+
+  /** % que se aplica ahora (minoristas / invitados: transferencia, o efectivo al retirar). Solo sobre productos. */
   get porcentajeAplicado(): number {
-    return !this.clienteEncontrado?.esMayorista && this.opcionPagoSeleccionada === 'transferencia' ? this.porcentajeTransferencia : 0;
+    const entrega = this.radioButtonSeleccionado === 'local' || this.radioButtonSeleccionado === 'domicilio' ? this.radioButtonSeleccionado : '';
+    return porcentajeDescuentoPago(this.opcionPagoSeleccionada as MetodoPagoWeb, !!this.clienteEncontrado?.esMayorista, entrega as EntregaWeb | '',
+      this.porcentajeTransferencia, this.porcentajeEfectivo);
+  }
+
+  /** "transferencia" o "pago en efectivo" (para los textos del descuento) */
+  get textoDescuentoAplicado(): string {
+    return textoDescuentoPago(this.opcionPagoSeleccionada as MetodoPagoWeb);
   }
 
   /**
@@ -1174,9 +1240,13 @@ export class CheckoutComponent {
    */
   get opcionesPago(): OpcionPagoWeb[] {
     const entrega = this.radioButtonSeleccionado === 'domicilio' || this.radioButtonSeleccionado === 'local' ? this.radioButtonSeleccionado : '';
-    const clave = `${!!this.clienteEncontrado?.esMayorista}|${entrega}|${this.porcentajeTransferencia}`;
+    const mp = !this.clienteEncontrado?.esMayorista && mercadoPagoActivo(this.infoEmpresa);
+    const clave = `${!!this.clienteEncontrado?.esMayorista}|${entrega}|${this.porcentajeTransferencia}|${mp}|${this.porcentajeEfectivo}`;
     if (this.cacheOpcionesPago?.clave !== clave) {
-      this.cacheOpcionesPago = { clave, lista: opcionesPagoWeb(!!this.clienteEncontrado?.esMayorista, entrega as EntregaWeb | '', this.porcentajeTransferencia) };
+      this.cacheOpcionesPago = {
+        clave,
+        lista: opcionesPagoWeb(!!this.clienteEncontrado?.esMayorista, entrega as EntregaWeb | '', this.porcentajeTransferencia, mp, this.porcentajeEfectivo)
+      };
     }
     return this.cacheOpcionesPago.lista;
   }

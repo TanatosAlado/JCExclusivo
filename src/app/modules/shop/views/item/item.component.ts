@@ -13,6 +13,12 @@ import { fotosDe, unicas } from 'src/app/shared/utils/fotos';
 import { AnalyticsService } from 'src/app/shared/services/analytics.service';
 import { itemAnalytics } from 'src/app/shared/utils/analytics-tienda';
 
+import { DetalleModalService } from '../../services/detalle-modal.service';
+import { normalizarStock } from 'src/app/modules/admin/services/articulos-orden.service';
+import { CUOTAS_SIN_INTERES, valorCuota, precioConDescuento } from 'src/app/shared/utils/cuotas';
+import { AvisameStockComponent } from 'src/app/shared/components/avisame-stock/avisame-stock.component';
+import { usaFamiliasColor } from 'src/app/shared/utils/familias-color';
+
 @Component({
   selector: 'app-item',
   templateUrl: './item.component.html',
@@ -40,7 +46,8 @@ export class ItemComponent implements OnInit {
     private generalService: GeneralService,
     private toastService: ToastService,
     private dialog: MatDialog,
-    private infoEmpresaService: InfoEmpresaService
+    private infoEmpresaService: InfoEmpresaService,
+    private detalleModal: DetalleModalService
   ) {}
 
   ngOnInit(): void {
@@ -49,6 +56,9 @@ export class ItemComponent implements OnInit {
         if (info?.dolar) {
           this.dolar = info.dolar;
         }
+        // 💵 % de descuento por efectivo / transferencia (Gestiones → Empresa)
+        this.porcentajeEfectivo = Number((info as any)?.descuentoEnEfectivo) || 0;
+        this.porcentajeTransferencia = Number((info as any)?.descuentoEnTransferencia) || 0;
       });
     // detectar si el cliente es mayorista
     this.authService.getUsuarioActual().subscribe(cliente => {
@@ -130,9 +140,41 @@ export class ItemComponent implements OnInit {
 
   get stockDisponible(): number {
     if (this.esMayorista) {
-      return this.producto.stockMayorista ?? 0;
+      return Number(this.producto.stockMayorista) || 0;
     }
-    return this.getStockTotal(this.producto);
+    // stockTotal (si viene calculado) o la suma de las sucursales (array o mapa viejo)
+    const suma = normalizarStock((this.producto as any).stockSucursales).reduce((a, s) => a + (Number(s.cantidad) || 0), 0);
+    return Math.max(Number((this.producto as any).stockTotal) || 0, suma);
+  }
+
+  /** ¿Tiene variantes (modelo / color)? Entonces se elige en el detalle ("Ver opciones") */
+  get tieneVariantes(): boolean {
+    if (this.tieneFamiliasColor) return true;   // 🎨 color a elección: se elige en el detalle
+    const tipo = this.producto?.tipoVariantes;
+    if (tipo) return tipo !== 'none';
+    return Array.isArray(this.producto?.variantes) && this.producto.variantes.length > 0;
+  }
+
+  /** 🎨 Color a elección (lote surtido): el color (familia) se elige en el detalle */
+  get tieneFamiliasColor(): boolean {
+    // 📝 También si pide observaciones (ej. número de funda): se completan en el detalle
+    return usaFamiliasColor(this.producto) || (this.producto as any)?.pideObservaciones === true;
+  }
+
+  // ---------- Cantidad (productos sin variantes) ----------
+  cantidad = 1;
+
+  /** Máximo que se puede agregar desde la card (el stock; no se muestra) */
+  get limiteCompra(): number {
+    return Math.max(0, Math.floor(this.stockDisponible));
+  }
+
+  sumarCantidad() {
+    if (this.cantidad < this.limiteCompra) this.cantidad++;
+  }
+
+  restarCantidad() {
+    if (this.cantidad > 1) this.cantidad--;
   }
 
   get sinStock(): boolean {
@@ -150,9 +192,8 @@ export class ItemComponent implements OnInit {
       return;
     }
 
-    if (producto.tipoVariantes && producto.tipoVariantes !== 'none') {
-      console.warn('Intento de agregar al carrito un producto con variantes. Redirigir a detalle en su lugar.');
-      // opcional: podés mostrar un toast informando al usuario
+    if (this.tieneVariantes) {
+      this.verDetalle(producto);   // con variantes se elige en el detalle
       return;
     }
     const cliente = this.generalService.getClienteActual();
@@ -185,15 +226,16 @@ export class ItemComponent implements OnInit {
       return;
     }
 
-    console.log('Producto a agregar al carrito:', producto);
     this.procesarProductoEnCarrito(cliente, producto, finalizar);
   }
 
   private procesarProductoEnCarrito(cliente: Cliente, producto: Producto, finalizar: () => void) {
-    this.generalService.cargarProductoCarrito(producto, 1)
+    const cantidad = Math.max(1, Math.min(this.cantidad, this.limiteCompra || 1));
+    this.generalService.cargarProductoCarrito(producto, cantidad)
       .then(() => {
-        this.toastService.toastMessage('Producto agregado al carrito', 'green', 2000);
-        this.analytics.agregarAlCarrito(itemAnalytics(producto, this.precioUnitarioPesos(), 1));
+        this.toastService.toastMessage(cantidad > 1 ? `${cantidad} unidades agregadas al carrito` : 'Producto agregado al carrito', 'green', 2000);
+        this.analytics.agregarAlCarrito(itemAnalytics(producto, this.precioUnitarioPesos(), cantidad));
+        this.cantidad = 1;
       })
       .catch(err => {
 
@@ -225,17 +267,31 @@ export class ItemComponent implements OnInit {
       .finally(finalizar);
   }
 
-  verDetalle(producto: Producto) {
+  /** 🔔 Sin stock: el cliente deja su WhatsApp para que le avisen (si tiene variantes, vale cualquiera) */
+  avisame() {
+    const ids = this.tieneVariantes
+      ? (this.producto.variantes || []).map((v: any) => v?.id).filter(Boolean)
+      : [this.producto.id];
+    this.dialog.open(AvisameStockComponent, {
+      data: {
+        productoId: this.producto.id,
+        varianteId: null,
+        idsStock: ids.length ? ids : [this.producto.id],
+        producto: this.producto.descripcion,
+        variante: null,
+        esMayorista: this.esMayorista
+      },
+      width: '440px',
+      maxWidth: '94vw',
+      autoFocus: false,
+      panelClass: 'avisame-dialog'
+    });
+  }
 
-    this.router.navigate(
-      ['/producto', producto.id],
-      {
-        state: {
-          origen: this.router.url,
-          filtros: this.estadoGrilla
-        }
-      }
-    );
+  /** Abre el detalle en un modal: la lista queda tal cual abajo ("atrás" lo cierra) */
+  verDetalle(producto: Producto) {
+    if (!producto?.id) return;
+    this.detalleModal.abrir(producto.id);
   }
 
   // =====================================================
@@ -272,6 +328,31 @@ export class ItemComponent implements OnInit {
     if (this.fotos.length) this.verGaleria = true;
   }
 
+  /** 💳 Cuotas sin interés (solo minoristas): el precio que se muestra en la tarjeta dividido en cuotas */
+  readonly cuotasSinInteres = CUOTAS_SIN_INTERES;
+  cuotaMinorista(): number {
+    if (this.esMayorista) return 0;
+    return valorCuota(this.precioMinoristaMostrado());
+  }
+
+  /** El precio minorista que muestra la tarjeta (el de oferta si está en oferta) */
+  private precioMinoristaMostrado(): number {
+    const v: any = this.selectedVariante;
+    const p: any = this.producto;
+    const enOferta = v?.oferta || p?.oferta;
+    return Number(enOferta ? (v?.precioOferta || p?.precioOferta) : (v?.precioMinorista || p?.precioMinorista)) || 0;
+  }
+
+  /** 💵 Precio pagando en efectivo / por transferencia (solo minoristas; 0 = no se muestra) */
+  porcentajeEfectivo = 0;
+  porcentajeTransferencia = 0;
+  precioEfectivo(): number {
+    return this.esMayorista ? 0 : precioConDescuento(this.precioMinoristaMostrado(), this.porcentajeEfectivo);
+  }
+  precioTransferencia(): number {
+    return this.esMayorista ? 0 : precioConDescuento(this.precioMinoristaMostrado(), this.porcentajeTransferencia);
+  }
+
   /** Precio unitario en pesos que ve el cliente (para Analytics) */
   private precioUnitarioPesos(): number {
     if (this.esMayorista) return this.getPrecioMayoristaPesos();
@@ -297,12 +378,8 @@ export class ItemComponent implements OnInit {
 
 tieneStockDisponible(): boolean {
 
-    if (this.producto.tipoVariantes === 'none') {
-
-        return this.esMayorista
-            ? (this.producto.stockMayorista ?? 0) > 0
-            : (this.producto.stockTotal ?? 0) > 0;
-
+    if (!this.tieneVariantes || this.tieneFamiliasColor) {
+        return this.stockDisponible > 0;
     }
 
     return (this.producto.variantes || []).some(v =>

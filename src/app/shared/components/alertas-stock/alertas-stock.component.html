@@ -1,0 +1,28 @@
+<div class="alertas-stock" *ngIf="(alertas.alertas$ | async) as lista" aria-live="polite">
+  <div class="alerta" *ngFor="let a of lista; trackBy: porClave" [class.agotado]="a.agotado" role="status">
+    <div class="alerta-foto">
+      <img *ngIf="a.imagen" [src]="a.imagen" alt="" loading="lazy">
+      <mat-icon *ngIf="!a.imagen">inventory_2</mat-icon>
+      <span class="alerta-color" *ngIf="a.colorHex" [style.background]="a.colorHex"></span>
+    </div>
+    <div class="alerta-texto">
+      <span class="alerta-titulo">
+        <mat-icon>{{ a.agotado ? 'remove_shopping_cart' : 'trending_down' }}</mat-icon>
+        {{ a.agotado ? 'Sin stock' : 'Stock bajo' }} {{ nombreCanal[a.canal] }}
+      </span>
+      <strong class="alerta-nombre" [title]="a.nombre">{{ a.nombre }}</strong>
+      <span class="alerta-detalle">
+        {{ a.agotado ? 'No queda ninguno' : 'Quedan ' + a.total }} · mínimo {{ a.minimo }}
+      </span>
+      <button type="button" class="alerta-ver" (click)="verStockBajo()">Ver productos con stock bajo</button>
+    </div>
+    <button type="button" class="alerta-cerrar" (click)="alertas.cerrar(a.clave)" title="Cerrar" aria-label="Cerrar aviso">
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+  <div class="alerta-mas" *ngIf="(alertas.ocultas$ | async) as ocultas">
+    <span>y {{ ocultas }} aviso{{ ocultas === 1 ? '' : 's' }} más</span>
+    <button type="button" (click)="verStockBajo()">Ver todos</button>
+    <button type="button" (click)="alertas.cerrarTodas()">Cerrar todo</button>
+  </div>
+</div>

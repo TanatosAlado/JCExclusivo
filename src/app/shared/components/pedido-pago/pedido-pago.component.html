@@ -12,8 +12,9 @@
           <h1>Pedido #{{ p.nroPedido }}</h1>
           <div class="small text-muted">{{ p.fecha }} · {{ p.entrega }}</div>
         </div>
-        <span class="badge" [class.bg-success]="entregado" [class.bg-warning]="!entregado" [class.text-dark]="!entregado">
-          {{ entregado ? 'Entregado' : 'En preparación' }}
+        <span class="badge" [class.bg-success]="entregado" [class.bg-secondary]="cancelado"
+          [class.bg-warning]="!entregado && !cancelado" [class.text-dark]="!entregado && !cancelado">
+          {{ entregado ? 'Entregado' : cancelado ? 'Cancelado' : 'En preparación' }}
         </span>
       </div>
 
@@ -73,7 +74,43 @@
       </div>
     </div>
     <ng-template #sinTransferencia>
-      <div class="tarjeta small text-muted">Forma de pago: {{ p.pago }}</div>
+      <!-- 💳 Mercado Pago -->
+      <div *ngIf="pagoMP as mp; else formaPago" class="tarjeta">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <h2 class="m-0">Pago con Mercado Pago</h2>
+          <span class="estado-pago" [ngClass]="'mp-' + mp.estado">{{ textoEstadoMP[mp.estado] || mp.estado }}</span>
+        </div>
+
+        <div *ngIf="confirmandoMP" class="alert alert-info py-2 small mt-2 mb-0">
+          <span class="spinner-border spinner-border-sm me-1"></span> Estamos confirmando tu pago con Mercado Pago…
+        </div>
+        <div *ngIf="!confirmandoMP && mp.estado === 'aprobado'" class="alert alert-success py-2 small mt-2 mb-0">
+          ✅ ¡Listo! Recibimos tu pago<span *ngIf="textoMedioMP(mp)"> ({{ textoMedioMP(mp) }})</span>.
+          <span *ngIf="mp.paymentId" class="d-block text-muted">Operación Nº {{ mp.paymentId }}</span>
+        </div>
+        <div *ngIf="!confirmandoMP && mp.estado === 'pendiente'" class="alert alert-warning py-2 small mt-2 mb-0">
+          Mercado Pago está revisando el pago. Te avisamos apenas se acredite.
+        </div>
+        <div *ngIf="!confirmandoMP && mp.estado === 'rechazado'" class="alert alert-danger py-2 small mt-2 mb-0">
+          <strong>El pago no se aprobó.</strong> {{ mp.motivoRechazo }}<span *ngIf="puedePagarMP"> Podés intentar de nuevo con otro medio.</span>
+        </div>
+        <div *ngIf="cancelado || mp.estado === 'vencido'" class="alert alert-secondary py-2 small mt-2 mb-0">
+          Este pedido se canceló porque no se pagó dentro de las 24 h. Podés hacer uno nuevo desde la tienda.
+        </div>
+        <div *ngIf="mp.estado === 'devuelto'" class="alert alert-secondary py-2 small mt-2 mb-0">El pago fue devuelto.</div>
+
+        <ng-container *ngIf="puedePagarMP && !confirmandoMP">
+          <p class="mt-3 mb-2">Total a pagar: <strong>{{ p.total | currency:'ARS':'symbol-narrow':'1.0-2' }}</strong></p>
+          <button type="button" class="btn btn-mp" (click)="pagarMP()" [disabled]="abriendoMP">
+            <span *ngIf="abriendoMP" class="spinner-border spinner-border-sm me-1"></span>{{ abriendoMP ? 'Abriendo Mercado Pago…' : 'Pagar con Mercado Pago' }}
+          </button>
+          <small *ngIf="venceMP" class="d-block text-muted mt-2">Tenés tiempo hasta el {{ venceMP | date:'dd/MM HH:mm' }} h. Después el pedido se cancela solo.</small>
+          <div *ngIf="errorMP" class="text-danger small mt-2">{{ errorMP }}</div>
+        </ng-container>
+      </div>
+      <ng-template #formaPago>
+        <div class="tarjeta small text-muted">Forma de pago: {{ p.pago }}</div>
+      </ng-template>
     </ng-template>
   </ng-container>
 </section>

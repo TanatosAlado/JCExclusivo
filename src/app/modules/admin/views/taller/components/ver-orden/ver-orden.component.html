@@ -41,6 +41,7 @@
       <h2>📝 Detalles de la orden</h2>
       <p><strong>Nro. Orden:</strong> {{ orden.numeroOrden }}</p>
       <p><strong>Fecha Ingreso:</strong> {{ orden.fechaIngreso?.toDate() | date:'dd/MM/yyyy' }}</p>
+      <p *ngIf="orden.altaPor"><strong>Dio de alta:</strong> {{ orden.altaPor.nombre }} {{ orden.altaPor.apellido }}</p>
       <p *ngIf="orden.fechaEntrega">
         <strong>Fecha Entrega:</strong> {{ orden.fechaEntrega?.toDate() | date:'dd/MM/yyyy' }}
       </p>
@@ -60,6 +61,7 @@
         </span>
       </p>
 
+      <p *ngIf="orden.reingreso" class="text-danger"><strong>🔁 REINGRESO</strong> (vuelve por la misma reparación)</p>
       <p><strong>Garantía:</strong> {{ orden.garantia ? 'Sí' : 'No' }}</p>
       <p *ngIf="orden.diasGarantia && orden.diasGarantia > 0">
         <strong>Días Garantía:</strong> {{ orden.diasGarantia }}

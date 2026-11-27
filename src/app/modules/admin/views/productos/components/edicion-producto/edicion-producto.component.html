@@ -41,10 +41,17 @@
             <mat-label>Subdescripción (opcional)</mat-label>
             <input matInput formControlName="subdescripcion">
           </mat-form-field>
-          <mat-form-field appearance="outline">
+          <mat-form-field appearance="outline" *ngIf="!tieneVariantes">
             <mat-label>Código de barras</mat-label>
             <input matInput formControlName="codigoBarras" required>
             <mat-icon matSuffix>qr_code_2</mat-icon>
+          </mat-form-field>
+          <!-- Con variantes: el código de esta variante se edita abajo, en su fila de Variantes (acá solo se muestra) -->
+          <mat-form-field appearance="outline" *ngIf="tieneVariantes" subscriptSizing="dynamic">
+            <mat-label>Código de barras</mat-label>
+            <input matInput [value]="codigoEstaVariante" readonly tabindex="-1" class="solo-lectura">
+            <mat-icon matSuffix>lock</mat-icon>
+            <mat-hint>Se cambia abajo, en Variantes</mat-hint>
           </mat-form-field>
           <mat-form-field appearance="outline">
             <mat-label>Marca</mat-label>
@@ -123,24 +130,29 @@
       <section class="seccion">
         <h3>
           <mat-icon>warehouse</mat-icon> Stock
-          <span class="total">Total: <strong>{{ totalStockPrincipal }}</strong></span>
+          <span class="total" *ngIf="!tieneVariantes">Total: <strong>{{ totalStockPrincipal }}</strong></span>
+          <span class="total" *ngIf="tieneVariantes">Total de las {{ variantesArray.length }} variantes: <strong>{{ totalStockVariantes }}</strong></span>
         </h3>
-        <p class="ayuda" *ngIf="variantesArray.length">Stock de esta variante. El de las demás se edita abajo, en Variantes.</p>
+        <!-- Con variantes, el stock de cada una (también la que estás editando) se carga abajo, en Variantes -->
+        <p class="ayuda" *ngIf="tieneVariantes">
+          <mat-icon>info</mat-icon>
+          El stock de cada variante (también el de esta) se carga abajo, en <strong>Variantes</strong>.
+        </p>
         <div class="grilla grilla-stock">
-          <ng-container formArrayName="stockSucursales">
+          <ng-container formArrayName="stockSucursales" *ngIf="!tieneVariantes">
             <mat-form-field appearance="outline" *ngFor="let sCtrl of stockArray.controls; let i = index" [formGroupName]="i">
               <mat-label>{{ sucursales[i]?.nombre }}</mat-label>
               <input matInput type="number" min="0" formControlName="cantidad">
             </mat-form-field>
           </ng-container>
-          <mat-form-field appearance="outline">
+          <mat-form-field appearance="outline" *ngIf="!tieneVariantes">
             <mat-label>Mayorista</mat-label>
             <input matInput type="number" min="0" formControlName="stockMayorista">
           </mat-form-field>
-          <mat-form-field appearance="outline">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>Stock mínimo</mat-label>
             <input matInput type="number" min="0" formControlName="stockMinimo">
-            <mat-hint>Aviso de stock bajo</mat-hint>
+            <mat-hint>Minorista y mayorista, por separado</mat-hint>
           </mat-form-field>
         </div>
       </section>
@@ -162,6 +174,36 @@
           <span>{{ nombreColor(formProducto.get('color')?.value) || 'Elegir color' }}</span>
           <small class="hex">{{ formProducto.get('color')?.value }}</small>
         </label>
+      </section>
+
+      <!-- 📝 Observaciones del cliente (ej. número de funda según la foto) -->
+      <section class="seccion" *ngIf="puedeUsarFamilias">
+        <h3><mat-icon>edit_note</mat-icon> Observaciones del cliente</h3>
+        <mat-slide-toggle color="primary" [checked]="pideObservaciones" (change)="pideObservaciones = $event.checked">
+          Pedir observaciones al comprar
+        </mat-slide-toggle>
+        <p class="ayuda familias-ayuda" style="margin-top: 8px">
+          El cliente escribe qué quiere (ej. el número de funda de la foto). No reserva stock: se avisa que se confirma al preparar el pedido.
+        </p>
+      </section>
+
+      <!-- 🎨 Color a elección: lotes surtidos (stock total único, se tildan las familias que hay hoy) -->
+      <section class="seccion" *ngIf="puedeUsarFamilias">
+        <h3><mat-icon>format_color_fill</mat-icon> Color a elección</h3>
+        <p class="ayuda familias-ayuda">
+          Para productos que llegan surtidos (ej. Silicon Case). El stock es uno solo; tildá las familias de color que
+          tenés hoy y el cliente elige una. Cada familia agrupa varios tonos.
+        </p>
+        <div class="familias-grid">
+          <button type="button" *ngFor="let f of familiasColorTodas" class="familia-chip"
+            [class.activa]="familiaActiva(f.id)" (click)="alternarFamilia(f.id)" [attr.aria-pressed]="familiaActiva(f.id)">
+            <span class="familia-muestra" [style.background]="muestraFamilia(f)"></span>
+            <span>{{ f.nombre }}</span>
+          </button>
+        </div>
+        <small class="familias-resumen">
+          {{ familiasColor.length ? familiasColor.length + ' familia(s) a la venta. Si se termina una, destildala.' : 'Sin familias tildadas: se vende como producto común (sin elegir color).' }}
+        </small>
       </section>
 
       <section class="seccion">
@@ -197,6 +239,7 @@
       <table class="tabla-variantes">
         <thead>
           <tr>
+            <th *ngIf="usaModelo">Modelo</th>
             <th>Color</th>
             <th>Código de barras</th>
             <th *ngFor="let s of sucursales" class="num">{{ s.nombre }}</th>
@@ -208,13 +251,16 @@
         <tbody>
           <tr *ngFor="let varianteCtrl of variantesArray.controls; let i = index" [formGroupName]="i"
             [class.actual]="esVarianteActual(i)">
+            <td *ngIf="usaModelo">
+              <input class="celda modelo-input" formControlName="modelo" placeholder="Ej: 16 Pro" maxlength="40"
+                [class.falta]="!(varianteCtrl.get('modelo')?.value || '').trim()">
+            </td>
             <td>
               <label class="selector-color chico" [title]="nombreColor(varianteCtrl.get('color')?.value)">
                 <input type="color" formControlName="color">
                 <span class="muestra" [style.background]="varianteCtrl.get('color')?.value"></span>
                 <span>{{ nombreColor(varianteCtrl.get('color')?.value) }}</span>
               </label>
-              <small *ngIf="varianteCtrl.get('modelo')?.value" class="modelo">Modelo: {{ varianteCtrl.get('modelo')?.value }}</small>
               <small *ngIf="esVarianteActual(i)" class="etiqueta-actual">esta variante</small>
             </td>
             <td><input class="celda" formControlName="codigoBarras" placeholder="Código"></td>
@@ -226,10 +272,8 @@
             <td class="num"><input class="celda num" type="number" min="0" formControlName="stockMayorista"></td>
             <td class="num"><strong>{{ totalVariante(i) }}</strong></td>
             <td class="acciones">
-              <button mat-icon-button color="warn" type="button" (click)="eliminarVariante(i)"
-                [matTooltip]="esVarianteActual(i) ? 'Es la variante que estás editando' : 'Eliminar variante'">
-                <mat-icon>delete_outline</mat-icon>
-              </button>
+              <button type="button" class="accion-tabla eliminar" (click)="eliminarVariante(i)"
+                [title]="esVarianteActual(i) ? 'Es la variante que estás editando' : 'Eliminar variante'"><i class="fa-solid fa-trash"></i></button>
             </td>
           </tr>
         </tbody>

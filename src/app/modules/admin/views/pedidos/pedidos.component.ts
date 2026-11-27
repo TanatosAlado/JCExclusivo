@@ -12,8 +12,14 @@ import { InfoEmpresaService } from 'src/app/shared/services/info-empresa.service
 import { AuditoriaService } from 'src/app/shared/services/auditoria.service';
 import { Cotizacion, precioItemEnPesos, totalConCarrito, totalPedidoEnPesos, totalQuedoEnDolares } from 'src/app/shared/utils/total-pedido';
 import { PagoPedidoError, PagoPedidosService } from 'src/app/shared/services/pago-pedidos.service';
-import { ComprobantePago, TEXTO_ESTADO_PAGO, textoTamano } from 'src/app/shared/utils/pago-web';
+import { ComprobantePago, TEXTO_ESTADO_MP, TEXTO_ESTADO_PAGO, textoMedioMP, textoTamano, vencimientoPagoMP } from 'src/app/shared/utils/pago-web';
 import Swal from 'sweetalert2';
+import { imprimirEnPagina } from 'src/app/shared/utils/imprimir';
+import { htmlImpresionPedido } from 'src/app/shared/utils/impresion-pedido';
+import {
+  ESTADOS_PREPARACION, EstadoPreparacion, alternarRenglon, avisoNoListo, cambiarEstadoPreparacion, claveRenglon,
+  preparacionDe, progresoPreparacion, textoPreparacion
+} from 'src/app/shared/utils/preparacion-pedido';
 
 @Component({
   selector: 'app-pedidos',
@@ -49,6 +55,9 @@ showTablaPedido: boolean = true;
   soloPorVerificar = false;
   resolviendoPago = false;
   readonly textoEstadoPago = TEXTO_ESTADO_PAGO;
+  readonly textoEstadoMP = TEXTO_ESTADO_MP;
+  readonly textoMedioMP = textoMedioMP;
+  readonly vencimientoMP = vencimientoPagoMP;
   readonly textoTamano = textoTamano;
   corrigiendo = false;
 
@@ -166,7 +175,9 @@ showTablaPedido: boolean = true;
     const dialogRef = this.dialog.open(ConfirmDialogComponent, {
       width: '400px',
       data: {
-        message: `¿Está seguro que desea eliminar este pedido?`,
+        message: this.pagadoConMP(id)
+          ? '¿Está seguro que desea eliminar este pedido? Está PAGADO con Mercado Pago: si lo cancelás, devolvé el pago desde tu cuenta de Mercado Pago.'
+          : `¿Está seguro que desea eliminar este pedido?`,
         confirmAction: () => this.moverDocumento(id, tabla, 'Pedidos Eliminados') // Acción a ejecutar si se confirma
       }
     });
@@ -190,7 +201,12 @@ showTablaPedido: boolean = true;
       // El pedido abierto se actualiza (ej. llegó un comprobante o se confirmó el pago)
       if (this.pedidoEncontrado && this.activeTab === 1) {
         const actual = this.pedidosPendientes.find(p => p.id === this.pedidoEncontrado.id);
-        if (actual) this.pedidoEncontrado = { ...this.pedidoEncontrado, pagoTransferencia: (actual as any).pagoTransferencia };
+        if (actual) this.pedidoEncontrado = {
+          ...this.pedidoEncontrado,
+          pagoTransferencia: (actual as any).pagoTransferencia,
+          pagoMercadoPago: (actual as any).pagoMercadoPago,   // 💳 se confirma solo (aviso de Mercado Pago)
+          preparacion: (actual as any).preparacion     // si otro usuario está tildando, se ve al momento
+        };
       }
       this.cdRef.detectChanges();
     });
@@ -377,33 +393,30 @@ showTablaPedido: boolean = true;
     this.mostrarModalImpresion = false;
   }
 
+  /** Imprime la hoja del pedido en formato ticket (80 mm, negro puro) y lo pasa a "En preparación" */
   imprimir() {
-    if (this.pedidoEncontrado && this.pedidoEncontrado.id) {
-      const pedidoId = this.pedidoEncontrado.id;
+    const pedido = this.pedidoEncontrado;
+    if (!pedido) return;
+    imprimirEnPagina(htmlImpresionPedido(pedido)).catch(err => {
+      console.error('No se pudo imprimir el pedido', err);
+      this.toastService.toastMessage('No se pudo imprimir el pedido. Probá de nuevo.', 'red', 4000);
+    });
+    this.cerrarModalImpresion();
 
-      const ref = doc(this.firestore, 'Pedidos Pendientes', pedidoId);
-
-      updateDoc(ref, { estado: 'En preparación' })
-        .then(() => {
-          this.auditoria.registrar({
-            accion: 'modificar',
-            entidad: 'Pedidos Pendientes',
-            entidadId: pedidoId,
-            descripcion: `Imprimió el pedido #${this.pedidoEncontrado?.nroPedido ?? '?'} (pasa a "En preparación")`,
-            antes: { estado: this.pedidoEncontrado?.estado ?? null },
-            despues: { estado: 'En preparación' }
-          });
-          window.print();
-          this.cerrarModalImpresion();
-        })
-        .catch(error => {
-          window.print();
-          this.cerrarModalImpresion();
+    if (!pedido.id) return;
+    const pedidoId = pedido.id;
+    updateDoc(doc(this.firestore, 'Pedidos Pendientes', pedidoId), { estado: 'En preparación' })
+      .then(() => {
+        this.auditoria.registrar({
+          accion: 'modificar',
+          entidad: 'Pedidos Pendientes',
+          entidadId: pedidoId,
+          descripcion: `Imprimió el pedido #${pedido?.nroPedido ?? '?'} (pasa a "En preparación")`,
+          antes: { estado: pedido?.estado ?? null },
+          despues: { estado: 'En preparación' }
         });
-    } else {
-      window.print();
-      this.cerrarModalImpresion();
-    }
+      })
+      .catch(error => console.error('No se pudo marcar el pedido como impreso', error));
   }
 
   // =====================================================
@@ -475,6 +488,129 @@ showTablaPedido: boolean = true;
     } finally {
       this.resolviendoPago = false;
     }
+  }
+
+  // =====================================================
+  // 🧾 VER PEDIDO: encabezado y totales
+  // =====================================================
+
+  get textoEstadoPedido(): string {
+    if (this.activeTab === 2) return 'Finalizado';
+    if (this.activeTab === 3) return 'Eliminado';
+    return textoPreparacion(preparacionDe(this.pedidoEncontrado).estado);
+  }
+
+  get claseEstadoPedido(): string {
+    if (this.activeTab === 2) return 'finalizado';
+    if (this.activeTab === 3) return 'eliminado';
+    const e = preparacionDe(this.pedidoEncontrado).estado;
+    return e === 'listo' ? 'listo' : e === 'preparacion' ? 'preparacion' : 'pendiente';
+  }
+
+  // =====================================================
+  // 📦 PREPARACIÓN (pedidos pendientes)
+  // =====================================================
+
+  readonly estadosPreparacion = ESTADOS_PREPARACION;
+  guardandoPreparacion = false;
+
+  preparacion(p: any) {
+    return preparacionDe(p);
+  }
+
+  progreso(p: any) {
+    return progresoPreparacion(p);
+  }
+
+  textoPrep(p: any): string {
+    return textoPreparacion(preparacionDe(p).estado);
+  }
+
+  estaTildado(item: any): boolean {
+    return preparacionDe(this.pedidoEncontrado).tildados.includes(claveRenglon(item));
+  }
+
+  /** Tilda / destilda un artículo ya buscado (se guarda al momento) */
+  async alternarArticulo(item: any) {
+    if (!this.pedidoEncontrado?.id || this.activeTab !== 1 || this.guardandoPreparacion) return;
+    const anterior = this.pedidoEncontrado.preparacion;
+    const { preparacion, quedoListo } = alternarRenglon(this.pedidoEncontrado, claveRenglon(item));
+    this.pedidoEncontrado = { ...this.pedidoEncontrado, preparacion };   // se ve al instante
+    await this.guardarPrep(preparacion, anterior);
+    if (quedoListo) this.toastService.toastMessage('✅ Todos los artículos preparados: el pedido quedó "Listo para facturar"', 'green', 3000);
+  }
+
+  async cambiarEstadoPrep(estado: EstadoPreparacion) {
+    if (!this.pedidoEncontrado?.id || this.activeTab !== 1 || this.guardandoPreparacion) return;
+    if (preparacionDe(this.pedidoEncontrado).estado === estado) return;
+    const anterior = this.pedidoEncontrado.preparacion;
+    const preparacion = cambiarEstadoPreparacion(this.pedidoEncontrado, estado);
+    this.pedidoEncontrado = { ...this.pedidoEncontrado, preparacion };
+    await this.guardarPrep(preparacion, anterior);
+  }
+
+  private async guardarPrep(preparacion: any, anterior: any) {
+    this.guardandoPreparacion = true;
+    try {
+      await this.pedidosService.guardarPreparacion(this.pedidoEncontrado.id, preparacion);
+    } catch (e) {
+      console.error('No se pudo guardar la preparación', e);
+      this.pedidoEncontrado = { ...this.pedidoEncontrado, preparacion: anterior };
+      this.toastService.toastMessage('No se pudo guardar. Probá de nuevo.', 'red', 3000);
+    } finally {
+      this.guardandoPreparacion = false;
+    }
+  }
+
+  /** Finalizar desde la lista: si no está "Listo para facturar", avisa (no bloquea) */
+  /** ¿El pedido pendiente está pagado con Mercado Pago? */
+  private pagadoConMP(id: string): boolean {
+    const p: any = this.pedidosPendientes.find(x => x.id === id);
+    return p?.pagoMercadoPago?.estado === 'aprobado';
+  }
+
+  async finalizarPedido(pedido: any) {
+    const mp = pedido?.pagoMercadoPago;
+    const avisoMP = mp && mp.estado !== 'aprobado'
+      ? `El pago con Mercado Pago no está aprobado (${this.textoEstadoMP[mp.estado as keyof typeof TEXTO_ESTADO_MP] || mp.estado}).`
+      : (mp?.revisar ? `Mercado Pago: ${mp.revisar}` : null);
+    const avisoPrep = avisoNoListo(pedido);
+    const aviso = [avisoMP, avisoPrep].filter(Boolean).join(' ');
+    if (aviso) {
+      const r = await Swal.fire({
+        title: '¿Finalizar igual?',
+        text: aviso,
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonText: 'Sí, finalizar',
+        cancelButtonText: 'Volver'
+      });
+      if (!r.isConfirmed) return;
+    }
+    this.moverDocumento(pedido.id, 'Pedidos Pendientes', 'Pedidos Finalizados');
+  }
+
+  unidadesPedido(p: any): number {
+    return (p?.carrito || []).reduce((a: number, i: any) => a + (Number(i?.cantidad) || 0), 0);
+  }
+
+  /** Suma de los renglones (precio unitario × cantidad, en pesos), antes de descuentos */
+  subtotalPedido(p: any): number {
+    return Math.round((p?.carrito || []).reduce((a: number, i: any) => a + this.getPrecioProducto(i) * (Number(i?.cantidad) || 0), 0) * 100) / 100;
+  }
+
+  /** Descuentos del pedido (cupón, puntos, transferencia): la diferencia entre los renglones y el total */
+  descuentoVisible(p: any): number {
+    const d = Math.round((this.subtotalPedido(p) - this.totalPedido(p)) * 100) / 100;
+    return d > 0.009 ? d : 0;
+  }
+
+  textoDescuentos(p: any): string {
+    const partes: string[] = [];
+    if (p?.cupon?.codigo) partes.push('cupón ' + p.cupon.codigo);
+    if (Number(p?.puntosUsados) > 0) partes.push(p.puntosUsados + ' puntos');
+    if (Number(p?.pagoTransferencia?.descuento) > 0) partes.push(`transferencia ${p.pagoTransferencia.porcentaje}%`);
+    return partes.length ? '(' + partes.join(' · ') + ')' : '';
   }
 
   getPrecioProducto(producto: any): number {

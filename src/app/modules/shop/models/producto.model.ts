@@ -51,6 +51,12 @@ export class Producto {
   /** Fotos del producto (la primera es la principal = "imagen"). Los productos viejos no lo tienen. */
   imagenes?: string[];
 
+  /** 🎨 Color a elección: familias de color disponibles hoy (ids de FAMILIAS_COLOR). Stock total único. */
+  familiasColor?: string[];
+
+  /** 📝 Pedir observaciones al cliente al agregar al carrito (ej. número de funda). No reserva stock. */
+  pideObservaciones?: boolean;
+
   get stockTotal(): number {
     return (this.stockSucursales || []).reduce((a, b) => a + b.cantidad, 0);
   }

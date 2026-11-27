@@ -15,3 +15,6 @@
 }
 .detalle { max-width: 380px; margin: 8px auto 0; padding: 10px 12px; border-radius: 10px; background: #f6f8fb; }
 .aviso-mano { max-width: 420px; margin: 12px auto 0; padding: 6px 10px; border-radius: 8px; background: #fff8e6; color: #7a5200; font-size: 0.9rem; }
+
+/* Adentro de Servicio técnico */
+.cotiza.embebido { padding: 0; max-width: 760px; }

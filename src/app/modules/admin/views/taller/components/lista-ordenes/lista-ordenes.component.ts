@@ -1,4 +1,5 @@
-import { ChangeDetectorRef, Component, ViewChild } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, ViewChild } from '@angular/core';
+import { Subscription } from 'rxjs';
 import { MatDialog } from '@angular/material/dialog';
 import { AltaOrdenComponent } from '../alta-orden/alta-orden.component';
 import { Orden } from 'src/app/modules/admin/models/orden.model';
@@ -21,7 +22,7 @@ import Swal from 'sweetalert2';
   templateUrl: './lista-ordenes.component.html',
   styleUrls: ['./lista-ordenes.component.css']
 })
-export class ListaOrdenesComponent {
+export class ListaOrdenesComponent implements OnDestroy {
 
   ordenesPendientes: Orden[] = [];
   ordenesFinalizadas: Orden[] = [];
@@ -78,31 +79,46 @@ export class ListaOrdenesComponent {
     }
   }
 
-  obtenerOrdenes(): void {
-    this.ordenesService.getOrdenPorTipo('Ordenes Pendientes').subscribe(data => {
-      this.ordenesPendientes = data.sort((a, b) => b.numeroOrden - a.numeroOrden);
-      this.datasourceOrdenesPendientes = new MatTableDataSource(this.ordenesPendientes);
-      this.datasourceOrdenesPendientes.paginator = this.paginatorOrdenesPendientes;
-      this.cdRef.detectChanges();
-    });
+  /**
+   * Las listas se escuchan en vivo (una sola vez). Cuando cambian, se actualizan los DATOS de la misma tabla:
+   * así se mantienen el texto buscado, la página y el paginador (antes se creaba una tabla nueva y se perdía el filtro).
+   */
+  private subsOrdenes: Subscription[] = [];
 
-    this.ordenesService.getOrdenPorTipo('Ordenes Finalizadas').subscribe(data => {
+  obtenerOrdenes(): void {
+    if (this.subsOrdenes.length) return;   // ya se están escuchando
+
+    this.subsOrdenes.push(this.ordenesService.getOrdenPorTipo('Ordenes Pendientes').subscribe(data => {
+      // 🔁 Los reingresos van primero (prioridad); después, de la más nueva a la más vieja
+      this.ordenesPendientes = data.sort((a, b) =>
+        Number(b.reingreso === true) - Number(a.reingreso === true) || b.numeroOrden - a.numeroOrden);
+      this.datasourceOrdenesPendientes.data = this.ordenesPendientes;
+      if (this.paginatorOrdenesPendientes) this.datasourceOrdenesPendientes.paginator = this.paginatorOrdenesPendientes;
+      this.cdRef.detectChanges();
+    }));
+
+    this.subsOrdenes.push(this.ordenesService.getOrdenPorTipo('Ordenes Finalizadas').subscribe(data => {
       this.ordenesFinalizadas = data.sort((a: any, b: any) => {
         const fechaA = a.fechaEntrega?.seconds ?? 0;
         const fechaB = b.fechaEntrega?.seconds ?? 0;
         return fechaB - fechaA;
       });
-      this.datasourceOrdenesFinalizadas = new MatTableDataSource(this.ordenesFinalizadas);
-      this.datasourceOrdenesFinalizadas.paginator = this.paginatorOrdenesFinalizadas;
+      this.datasourceOrdenesFinalizadas.data = this.ordenesFinalizadas;
+      if (this.paginatorOrdenesFinalizadas) this.datasourceOrdenesFinalizadas.paginator = this.paginatorOrdenesFinalizadas;
       this.cdRef.detectChanges();
-    });
+    }));
 
-    this.ordenesService.getOrdenPorTipo('Ordenes Eliminadas').subscribe(data => {
+    this.subsOrdenes.push(this.ordenesService.getOrdenPorTipo('Ordenes Eliminadas').subscribe(data => {
       this.ordenesEliminadas = data.sort((a, b) => b.numeroOrden - a.numeroOrden);
-      this.datasourceOrdenesEliminadas = new MatTableDataSource(this.ordenesEliminadas);
-      this.datasourceOrdenesEliminadas.paginator = this.paginatorOrdenesEliminadas;
+      this.datasourceOrdenesEliminadas.data = this.ordenesEliminadas;
+      if (this.paginatorOrdenesEliminadas) this.datasourceOrdenesEliminadas.paginator = this.paginatorOrdenesEliminadas;
       this.cdRef.detectChanges();
-    });
+    }));
+  }
+
+  ngOnDestroy(): void {
+    this.subsOrdenes.forEach(s => s.unsubscribe());
+    this.subsOrdenes = [];
   }
 
   
@@ -110,10 +126,10 @@ export class ListaOrdenesComponent {
 abrirModalAltaOrden(): void {
   const dialogRef = this.dialog.open(AltaOrdenComponent, {
     width: '90vw',
-    maxWidth: '600px',
+    maxWidth: '720px',
     height: 'auto',
     maxHeight: '90vh',
-    panelClass: 'custom-dialog-container',
+    panelClass: ['custom-dialog-container', 'dialogo-teclado'],
   });
 
   dialogRef.afterClosed().subscribe(resultado => {
@@ -145,16 +161,18 @@ abrirModalAltaOrden(): void {
   editarOrden(orden: Orden) {
      const dialogRef = this.dialog.open(EdicionOrdenComponent, {
            width: '600px',
+           maxWidth: '95vw',
+           panelClass: 'dialogo-teclado',   // iPad: los botones no quedan tapados por el teclado
            data: orden,  // Enviar los datos del producto a editar
          });
      
          dialogRef.afterClosed().subscribe((resultado) => {
            if (resultado) {
+             // La lista se actualiza sola (se escucha en vivo) y conserva lo que estaba filtrado
              this.ordenesService.actualizarOrden(resultado.id,resultado)
-             .then(() => {
-               this.obtenerOrdenes(); // Refrescar la lista después de cerrar el modal
-             })
              .catch(error => {
+               console.error('No se pudo actualizar la orden', error);
+               this.toastService.toastMessage('No se pudo guardar la orden. Probá de nuevo.', 'red', 3000);
              });
            }
          });

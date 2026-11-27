@@ -101,6 +101,7 @@ export class VerOrdenComponent {
           '<p><strong>Motivo Ingreso:</strong> ' + orden.motivoIngreso + '</p>' +
           (orden.presupuesto && orden.presupuesto > 0 ? '<p><strong>Presupuesto:</strong> ' + orden.presupuesto + '</p>' : '') +
           '<p><strong>Estado:</strong> <span class="estado">' + orden.estado + '</span></p>' +
+          (orden.reingreso ? '<p><strong>🔁 REINGRESO</strong> (vuelve por la misma reparación)</p>' : '') +
           '<p><strong>Garantía:</strong> ' + (orden.garantia ? 'Sí' : 'No') + '</p>' +
           (orden.diasGarantia && orden.diasGarantia > 0 ? '<p><strong>Días Garantía:</strong> ' + orden.diasGarantia + '</p>' : '') +
           (orden.fechaGarantia ? '<p><strong>Fecha Garantía:</strong> ' + orden.fechaGarantia + '</p>' : '') +

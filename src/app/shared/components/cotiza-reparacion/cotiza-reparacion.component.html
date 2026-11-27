@@ -1,7 +1,7 @@
-<section class="cotiza container py-4">
-  <div class="encabezado text-center mb-3">
+<section class="cotiza container" [class.py-4]="!embebido" [class.embebido]="embebido">
+  <div *ngIf="!embebido" class="encabezado text-center mb-3">
     <h1>🔧 Cotizá tu reparación</h1>
-    <p class="text-muted m-0">Elegí tu equipo, qué hay que reparar y el repuesto, y mirá cuánto salen los repuestos.</p>
+    <p class="text-muted m-0">Elegí tu equipo y qué hay que reparar, y mirá cuánto sale la reparación.</p>
   </div>
 
   <div *ngIf="esAdmin && !habilitado && !cargando" class="alert alert-warning py-2 small text-center">
@@ -10,7 +10,7 @@
 
   <div *ngIf="cargando" class="text-center text-muted py-5"><span class="spinner-border spinner-border-sm"></span> Cargando…</div>
 
-  <div *ngIf="!cargando && !puedeVer" class="tarjeta text-center py-5">
+  <div *ngIf="!cargando && !puedeVer && !embebido" class="tarjeta text-center py-5">
     <p class="mb-3">Esta sección todavía no está disponible.</p>
     <a routerLink="/productos" class="btn btn-dark">Ver productos</a>
   </div>
@@ -23,7 +23,7 @@
       <div class="text-center">
         <div class="small text-muted">{{ r.modelo }}</div>
         <div class="valor">{{ textoPesos(r.total) }}</div>
-        <div class="small text-muted">en repuestos</div>
+        <div class="small text-muted">{{ tipoPrecio === 'mayorista' ? 'en repuestos' : 'reparación completa' }}</div>
       </div>
       <div class="detalle">
         <div *ngFor="let i of r.items" class="d-flex justify-content-between small">
@@ -36,7 +36,7 @@
         </button>
         <button type="button" class="btn btn-link" (click)="otra()">Cotizar otra reparación</button>
       </div>
-      <p class="aviso-mano text-center">🛠️ {{ avisoManoDeObra }}</p>
+      <p *ngIf="tipoPrecio !== 'mayorista'" class="aclaracion text-center mb-1">🛠️ Incluye el repuesto y la mano de obra.</p>
       <p class="aclaracion text-center">* Precio estimado. El valor final se confirma al revisar el equipo en el local.</p>
     </div>
 

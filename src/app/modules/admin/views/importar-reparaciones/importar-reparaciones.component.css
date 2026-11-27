@@ -1,0 +1,20 @@
+.subtitulo { font-size: 1.05rem; font-weight: 700; }
+.resumen { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.dato {
+  display: flex; flex-direction: column; padding: 10px 12px; border-radius: 10px;
+  background: #f4f7fb; border: 1px solid #e3e8f0; line-height: 1.2;
+}
+.dato strong { font-size: 1.4rem; color: #204977; }
+.dato span { font-size: .85rem; font-weight: 600; }
+.dato small { font-size: .72rem; color: #6b7280; }
+.dato.alerta { background: #fff8e6; border-color: #f3d9a0; }
+.dato.alerta strong { color: #a86b00; }
+.bloque { border: 1px solid #e3e8f0; border-radius: 8px; padding: 8px 10px; background: #fff; }
+.lista-alta { max-height: 320px; overflow: auto; }
+.modelo-imp { border: 1px solid #e3e8f0; border-radius: 8px; margin-top: 6px; background: #fff; }
+.modelo-imp .cabecera {
+  width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 10px; border: 0; background: transparent; text-align: left;
+}
+.modelo-imp .cabecera:hover { background: #f7f9fc; }
+@media (max-width: 768px) { .resumen { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

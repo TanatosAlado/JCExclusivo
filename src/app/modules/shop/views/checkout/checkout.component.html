@@ -1,4 +1,12 @@
-<div class="contenedor">
+<!-- 🛒 Sin productos (o sin haber elegido cliente/invitado): no se muestra el formulario -->
+<div class="checkout-vacio" *ngIf="!hayProductos && !procesando && !mostrarModal">
+  <div class="icono">🛒</div>
+  <h2>Tu carrito está vacío</h2>
+  <p>Agregá productos para poder finalizar tu compra.</p>
+  <a routerLink="/productos" class="btn-ver-productos">Ver productos</a>
+</div>
+
+<div class="contenedor" *ngIf="hayProductos || procesando || mostrarModal">
   <div class="columna izquierda">
     <h2>FINALIZACION COMPRA</h2>
     <div class="alerta">
@@ -87,6 +95,30 @@
             </div>
             <div *ngIf="errorArchivo" class="error-message"><span>{{ errorArchivo }}</span></div>
           </div>
+        </div>
+
+        <!-- 💵 Efectivo / 💳 Tarjeta al retirar -->
+        <div class="pago-transferencia pago-local" *ngIf="opcionPagoSeleccionada === 'efectivo' && radioButtonSeleccionado === 'local'">
+          <h4>Pagás {{ getTotal() | currency:'ARS':'symbol-narrow':'1.0-2' }} en efectivo al retirar</h4>
+          <p *ngIf="descuentoTransferenciaActual > 0" class="ahorro">
+            🎉 Ahorrás {{ descuentoTransferenciaActual | currency:'ARS':'symbol-narrow':'1.0-2' }} con el {{ porcentajeAplicado }}% por pago en efectivo
+            <small *ngIf="hayEquiposEnCarrito">(los equipos van a precio de lista)</small>
+          </p>
+          <p class="small text-muted mb-0">El descuento vale pagando en efectivo en el local. Si al retirar pagás con otro medio, se cobra el precio de lista.</p>
+        </div>
+        <div class="pago-transferencia pago-local" *ngIf="opcionPagoSeleccionada === 'tarjeta'">
+          <h4>Pagás {{ getTotal() | currency:'ARS':'symbol-narrow':'1.0-2' }} con tarjeta al retirar</h4>
+          <p class="small mb-1">Débito o crédito en el local. <strong>Hasta 3 cuotas sin interés</strong> en productos y accesorios.</p>
+          <p class="small text-muted mb-0" *ngIf="hayEquiposEnCarrito">Los equipos no entran en las cuotas sin interés: consultá las opciones en el local.</p>
+        </div>
+
+        <!-- 💳 Mercado Pago -->
+        <div class="pago-transferencia pago-mp" *ngIf="opcionPagoSeleccionada === 'mercadopago'">
+          <h4>Pagás {{ getTotal() | currency:'ARS':'symbol-narrow':'1.0-2' }} con Mercado Pago</h4>
+          <p class="small mb-1">Al confirmar te llevamos a Mercado Pago para pagar con tarjeta de crédito o débito, dinero en cuenta o en cuotas.
+            El pago se confirma solo, no hace falta mandar comprobante.</p>
+          <p class="small text-muted mb-0">Tenés {{ horasPagoMP }} h para pagarlo; si no, el pedido se cancela automáticamente.
+            <ng-container *ngIf="porcentajeTransferencia > 0">El {{ porcentajeTransferencia }}% de descuento es solo pagando por transferencia.</ng-container></p>
         </div>
 
         <!-- Mayoristas: transferencia / QR como siempre -->
@@ -201,7 +233,7 @@
       <div *ngFor="let producto of cliente.carrito" class="card mb-3 shadow-sm border-0">
         <div class="row g-0 align-items-center">
           <div class="col-4">
-            <img style="width: 60%;" [src]="producto.imagen" alt="{{ producto.nombre }}"
+            <img style="width: 60%;" [appMiniatura]="producto.imagen" alt="{{ producto.nombre }}"
               class="img-fluid rounded-start" />
           </div>
           <div class="col-7">
@@ -314,7 +346,7 @@
         <div *ngIf="descuentoTransferenciaActual > 0" class="card mb-3" style="max-width: 500px; margin: auto;">
           <div class="card-body">
             <small class="text-success">
-              Descuento por transferencia ({{ porcentajeAplicado }}%, solo productos): −{{ descuentoTransferenciaActual | currency }}
+              Descuento por {{ textoDescuentoAplicado }} ({{ porcentajeAplicado }}%, solo productos): −{{ descuentoTransferenciaActual | currency }}
             </small>
           </div>
         </div>
@@ -375,8 +407,20 @@
         <button type="button" class="btn btn-link btn-sm p-0 ms-1" (click)="copiar(linkPedido, 'Link')">Copiar</button></p>
     </div>
 
+    <!-- 💳 Mercado Pago: no se pudo abrir el pago al confirmar (se puede pagar desde el link del pedido) -->
+    <div *ngIf="metodoConfirmado === 'mercadopago'" class="fin-transferencia">
+      <p class="m-0"><strong>Falta pagar {{ totalConfirmado | currency:'ARS':'symbol-narrow':'1.0-2' }} con Mercado Pago.</strong></p>
+      <p *ngIf="errorMercadoPago" class="small text-danger m-0 mt-1">{{ errorMercadoPago }}</p>
+      <p class="small m-0 mt-1">Tenés {{ horasPagoMP }} h para pagarlo desde el link de tu pedido. Si no, se cancela solo.</p>
+      <button *ngIf="pedidoConfirmadoId" type="button" class="btn btn-mp btn-sm mt-2" (click)="cerrarModal(true)">
+        Pagar con Mercado Pago
+      </button>
+      <p class="small text-muted mt-2 mb-0">Guardá este link: <span class="link-pedido">{{ linkPedido }}</span>
+        <button type="button" class="btn btn-link btn-sm p-0 ms-1" (click)="copiar(linkPedido, 'Link')">Copiar</button></p>
+    </div>
+
     <button (click)="cerrarModal()">Cerrar</button>
   </div>
 </div>
 
-<app-footer></app-footer>
+<!-- El footer lo pone app.component (antes salía dos veces) -->

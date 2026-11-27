@@ -27,6 +27,22 @@ app-item {
     position: relative;
 }
 
+.pagination .page-link { cursor: pointer; }
+
+/* Celular: botones más compactos, todo en un renglón */
+@media (max-width: 575.98px) {
+  .pagination { flex-wrap: nowrap; gap: .15rem; }
+  .pagination .page-link {
+    min-width: 32px;
+    height: 36px;
+    padding: 0 .4rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: .95rem;
+  }
+}
+
 @media (max-width: 1200px) {
   .col-5-per-row {
     width: 25%;
@@ -159,25 +175,9 @@ app-item {
 
 .productos-header span{
 
-    color:#777;
+    color:#4b5563;
 
     font-size:.95rem;
-
-}
-
-.filtros-card h5{
-
-    padding-bottom:.8rem;
-
-    border-bottom:1px solid #ececec;
-
-    margin-bottom:1.4rem;
-
-}
-
-.filtros-card .mb-3{
-
-    margin-bottom:1.25rem !important;
 
 }
 
@@ -232,4 +232,99 @@ app-item {
     .search-wrapper i {
         left: 16px;
     }
+}
+
+
+/* 📱 ¿Qué iPhone tenés? */
+.mi-iphone {
+  background: #fff;
+  border: 1px solid #e3e7ee;
+  border-radius: 14px;
+  padding: 12px 16px;
+  box-shadow: 0 2px 10px rgba(16, 24, 40, .05);
+}
+.mi-iphone.activo { border-color: var(--color-primario, #204977); box-shadow: 0 0 0 3px rgba(32, 73, 119, .1); }
+.mi-iphone-fila { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mi-iphone-icono { font-size: 1.4rem; line-height: 1; }
+.mi-iphone-label { margin: 0; font-weight: 700; color: #1f2430; }
+.mi-iphone-select { flex: 1 1 220px; min-width: 0; }
+.mi-iphone-activo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 10px; }
+.chip-modelo {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 5px 6px 5px 12px; border-radius: 999px;
+  background: var(--color-primario, #204977); color: #fff; font-size: .88rem;
+}
+.chip-modelo button {
+  width: 22px; height: 22px; border: 0; border-radius: 50%;
+  background: rgba(255, 255, 255, .2); color: #fff; font-size: .75rem; line-height: 1; cursor: pointer;
+}
+.chip-modelo button:hover { background: rgba(255, 255, 255, .35); }
+.universales { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: .88rem; color: #374151; cursor: pointer; }
+.universales small { color: #8b9098; }
+@media (max-width: 575.98px) {
+  .mi-iphone-label { font-size: .95rem; }
+  .mi-iphone-select { flex-basis: 100%; }
+}
+
+.sin-resultados-modelo { padding: 24px 16px; text-align: center; color: #4b5563; background: #fff; border-radius: 12px; border: 1px dashed #d5d9df; }
+
+/* =====================================================
+   ⚙️ Panel de filtros
+   ===================================================== */
+.filtros-card {
+  background: #fff;
+  border: 1px solid #dfe3e8;
+  border-radius: 18px;
+  box-shadow: 0 6px 20px rgba(16, 24, 40, .08);
+  padding: 18px 16px;
+  position: sticky;
+  top: 90px;
+}
+
+.filtros-cabecera { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.filtros-cabecera h5 { margin: 0; font-size: 1.05rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.btn-limpiar { border: 0; background: none; padding: 0; color: var(--color-primario, #204977); font-size: .8rem; font-weight: 600; cursor: pointer; }
+.btn-limpiar:hover { text-decoration: underline; }
+
+.grupo-filtro { padding: 12px 0; border-top: 1px solid #eef0f3; }
+.grupo-filtro.ultimo { padding-bottom: 0; }
+.titulo-filtro {
+  display: block; margin-bottom: 8px;
+  font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #6b7280;
+}
+
+.lista-rubros { display: flex; flex-direction: column; gap: 2px; max-height: 300px; overflow-y: auto; margin: 0 -6px; padding: 0 6px; }
+.opcion-rubro {
+  text-align: left; border: 0; background: transparent; color: #1f2430;
+  padding: 7px 10px; border-radius: 9px; font-size: .9rem; cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.opcion-rubro:hover { background: #f1f4f8; }
+.opcion-rubro.activa { background: var(--color-primario, #204977); color: #fff; font-weight: 600; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  border: 1px solid #d9dee5; background: #fff; color: #1f2430;
+  padding: 4px 10px; border-radius: 999px; font-size: .8rem; cursor: pointer;
+}
+.chip:hover { border-color: var(--color-primario, #204977); }
+.chip.activa { background: var(--color-primario, #204977); border-color: var(--color-primario, #204977); color: #fff; }
+
+.filtros-card .form-select { border-radius: 10px; font-size: .9rem; }
+
+.interruptor { display: flex; align-items: center; gap: 8px; margin: 0; padding-left: 2.6em; }
+.interruptor .form-check-input { cursor: pointer; }
+.interruptor .form-check-input:checked { background-color: var(--color-primario, #204977); border-color: var(--color-primario, #204977); }
+.interruptor .form-check-label { cursor: pointer; font-size: .9rem; }
+
+/* 🔎 Buscador con un poco más de presencia sobre el fondo */
+.search-wrapper .form-control-lg {
+  box-shadow: 0 4px 16px rgba(16, 24, 40, .08);
+  border-color: #d9dee5;
+  /* Bootstrap le pone 1.25rem a los "form-control-lg": acá queda en 1rem */
+  font-size: 1rem;
+}
+
+@media (max-width: 992px) {
+  .filtros-card { position: static; }
 }

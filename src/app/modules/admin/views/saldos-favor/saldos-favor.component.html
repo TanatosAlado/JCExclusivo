@@ -1,0 +1,97 @@
+<app-encabezado>
+  Señas y notas de crédito
+</app-encabezado>
+
+<div class="container mt-4 mb-5">
+  <mat-card>
+    <mat-card-title>💚 Señas y notas de crédito</mat-card-title>
+    <mat-card-subtitle>
+      Plata a favor de los clientes. Se cobran, se usan y se cancelan en Despacho.
+      <button mat-button type="button" color="primary" (click)="ayuda()"><mat-icon>help_outline</mat-icon> ¿Cómo funciona?</button>
+    </mat-card-subtitle>
+
+    <mat-card-content>
+      <div class="indicadores">
+        <div class="indicador destacado">
+          <span class="etiqueta">A favor de clientes</span>
+          <strong>{{ totalVigente | currency }}</strong>
+        </div>
+        <div class="indicador">
+          <span class="etiqueta">Señas vigentes</span>
+          <strong>{{ cantidad('sena') }}</strong>
+        </div>
+        <div class="indicador">
+          <span class="etiqueta">Notas de crédito vigentes</span>
+          <strong>{{ cantidad('notacredito') }}</strong>
+        </div>
+      </div>
+
+      <div class="barra-lista">
+        <mat-form-field appearance="outline" class="campo-filtro">
+          <mat-label>Buscar</mat-label>
+          <input matInput [(ngModel)]="filtro" placeholder="Número, cliente, DNI o equipo" autocomplete="off">
+          <mat-icon matSuffix>search</mat-icon>
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Tipo</mat-label>
+          <mat-select [(ngModel)]="filtroTipo">
+            <mat-option value="todos">Todas</mat-option>
+            <mat-option value="sena">Señas</mat-option>
+            <mat-option value="notacredito">Notas de crédito</mat-option>
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Estado</mat-label>
+          <mat-select [(ngModel)]="filtroEstado">
+            <mat-option value="vigente">Vigentes</mat-option>
+            <mat-option value="utilizada">Utilizadas</mat-option>
+            <mat-option value="cancelada">Canceladas</mat-option>
+            <mat-option value="anulada">Anuladas</mat-option>
+            <mat-option value="todos">Todas</mat-option>
+          </mat-select>
+        </mat-form-field>
+        <span class="espacio"></span>
+        <button mat-stroked-button type="button" (click)="cargar()" [disabled]="cargando"><mat-icon>refresh</mat-icon> Actualizar</button>
+      </div>
+
+      <div *ngIf="cargando" class="text-muted py-3"><span class="spinner-border spinner-border-sm"></span> Cargando…</div>
+      <div *ngIf="error" class="alert alert-danger">{{ error }}</div>
+
+      <div *ngIf="!cargando && !visibles.length && !error" class="text-muted py-3">No hay nada para mostrar con estos filtros.</div>
+
+      <div class="lista" *ngIf="!cargando && visibles.length">
+        <div class="item" *ngFor="let s of visibles" [class.abierta]="abierta === s.id">
+          <button type="button" class="cabecera" (click)="alternar(s)">
+            <span class="principal">
+              <strong>{{ etiquetaSaldo(s) }}</strong>
+              <span class="estado" [ngClass]="s.estado">{{ nombreEstadoSaldo(s.estado) }}</span>
+              <span class="d-block">{{ s.cliente?.nombre }}<small class="text-muted" *ngIf="s.cliente?.dni"> · DNI {{ s.cliente.dni }}</small></span>
+              <small class="text-muted d-block">{{ s.fecha | date:'dd/MM/yyyy HH:mm' }} · {{ s.detalle }}</small>
+            </span>
+            <span class="importes">
+              <strong [class.text-success]="s.estado === 'vigente'">{{ s.saldo | currency }}</strong>
+              <small class="text-muted d-block" *ngIf="s.saldo !== s.importe || s.estado !== 'vigente'">de {{ s.importe | currency }}</small>
+            </span>
+          </button>
+          <div class="detalle" *ngIf="abierta === s.id">
+            <div>Origen: ticket {{ ticket(s.nroTicket) }}<ng-container *ngIf="s.cajero"> · atendió {{ s.cajero.nombre }} {{ s.cajero.apellido }}</ng-container></div>
+            <div *ngIf="s.moneda === 'USD' && s.montoOriginal">Cargada en dólares: US$ {{ s.montoOriginal }} × {{ s.cotizacion | currency }}</div>
+            <div *ngIf="s.cliente?.telefono">Teléfono: {{ s.cliente.telefono }}</div>
+            <div *ngIf="s.equipo">📱 Reserva: {{ s.equipo.nombre }}{{ s.equipo.condicion ? ' · ' + (s.equipo.condicion === 'nuevo' ? 'nuevo' : 'usado') : '' }} (IMEI {{ s.equipo.imei }})</div>
+            <div class="mt-1" *ngIf="s.usos.length">
+              <strong>Usos</strong>
+              <div *ngFor="let u of s.usos" [class.text-decoration-line-through]="u.anulado">
+                {{ u.fecha | date:'dd/MM/yyyy' }} · ticket {{ ticket(u.nroTicket) }} · {{ u.importe | currency }}<span *ngIf="u.anulado"> (venta anulada)</span>
+              </div>
+            </div>
+            <div class="mt-1" *ngIf="s.cancelacion as c">
+              <strong>Cancelada</strong> el {{ c.fecha | date:'dd/MM/yyyy' }}:
+              {{ c.modo === 'devolucion' ? 'se le devolvieron ' + ((c.importe | currency) || '') + ' por ' + c.medio : 'la plata quedó para el negocio (' + ((c.importe | currency) || '') + ')' }}
+              · {{ c.motivo }}
+            </div>
+          </div>
+        </div>
+      </div>
+    </mat-card-content>
+  </mat-card>
+</div>

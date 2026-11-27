@@ -1,10 +1,12 @@
-<marquee class="marquesina">
-
-  <span
-    class="message"
-    *ngFor="let marquesina of marquesinas"
-  >
-    {{ marquesina.mensaje }}
-  </span>
-
-</marquee>
+<div class="marquesina" role="marquee" [attr.aria-label]="marquesinas[0]?.mensaje">
+  <div class="cinta" *ngIf="marquesinas.length" [style.animation-duration.s]="duracion">
+    <!-- Dos mitades iguales: al terminar de pasar la primera, la segunda ya está entrando -->
+    <div class="mitad" *ngFor="let m of [0, 1]" [attr.aria-hidden]="m === 1 ? 'true' : null">
+      <ng-container *ngFor="let r of repeticiones">
+        <div class="grupo" #grupo>
+          <span class="message" *ngFor="let marquesina of marquesinas; trackBy: trackFrase">{{ marquesina.mensaje }}</span>
+        </div>
+      </ng-container>
+    </div>
+  </div>
+</div>

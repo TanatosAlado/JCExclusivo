@@ -1,0 +1,33 @@
+.avisame { position: relative; padding: 26px 24px 22px; max-width: 420px; color: #1f2430; }
+.cerrar {
+  position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; border: 0; border-radius: 50%;
+  background: transparent; color: #6b7280; font-size: 16px; cursor: pointer;
+}
+.cerrar:hover { background: #f1f3f6; color: #111; }
+.icono { font-size: 2rem; line-height: 1; margin-bottom: 6px; }
+h3 { margin: 0 0 4px; font-size: 1.2rem; font-weight: 700; }
+.producto { margin: 0 0 8px; font-weight: 600; color: var(--color-primario, #204977); overflow-wrap: anywhere; }
+.explica { margin: 0 0 14px; color: #6b7280; font-size: .9rem; }
+form { display: flex; flex-direction: column; }
+label { font-size: .8rem; font-weight: 600; color: #374151; margin: 8px 0 4px; }
+input {
+  height: 42px; padding: 0 12px; border: 1px solid #d5d9df; border-radius: 9px; font-size: .95rem; outline: none;
+}
+input:focus { border-color: var(--color-primario, #204977); box-shadow: 0 0 0 3px rgba(32, 73, 119, .12); }
+.ayuda { color: #8b9098; font-size: .75rem; margin-top: 3px; }
+.error { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: #fde8eb; color: #a3142a; font-size: .85rem; }
+.btn-avisar {
+  margin-top: 14px; height: 44px; border: 0; border-radius: 10px; width: 100%;
+  background: var(--color-primario, #204977); color: #fff !important; font-weight: 700; font-size: .95rem; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+}
+.btn-avisar:hover:not(:disabled) { filter: brightness(1.1); }
+.btn-avisar:disabled { opacity: .7; cursor: wait; }
+.beneficios { margin-top: 18px; padding: 14px; border-radius: 12px; background: #f5f8fb; font-size: .85rem; }
+.beneficios ul { margin: 8px 0 10px; padding-left: 0; list-style: none; }
+.beneficios li { margin: 4px 0; color: #374151; }
+.btn-cuenta {
+  width: 100%; height: 38px; border-radius: 9px; border: 1.5px solid var(--color-primario, #204977);
+  background: #fff; color: var(--color-primario, #204977) !important; font-weight: 700; cursor: pointer;
+}
+.btn-cuenta:hover { background: var(--color-primario, #204977); color: #fff !important; }

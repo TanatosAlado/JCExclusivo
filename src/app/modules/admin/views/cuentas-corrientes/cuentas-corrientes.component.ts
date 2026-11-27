@@ -5,7 +5,7 @@ import Swal from 'sweetalert2';
 import {
   CuentaCorrienteService, CuentaCorriente, MovimientoCuenta
 } from 'src/app/modules/despacho/services/cuenta-corriente.service';
-import { estadoCargo, nombreEstadoCargo, diasDesde, EstadoCargo } from 'src/app/modules/despacho/services/cuenta-corriente';
+import { estadoCargo, nombreEstadoCargo, diasDesde, EstadoCargo, textoSaldoCuenta } from 'src/app/modules/despacho/services/cuenta-corriente';
 import { TicketsService } from 'src/app/modules/despacho/services/tickets.service';
 import { textoPagos } from 'src/app/modules/despacho/services/pagos';
 import { BuscadorClientesService } from 'src/app/shared/services/buscador-clientes.service';
@@ -247,6 +247,11 @@ export class CuentasCorrientesComponent implements OnInit {
   }
 
   // =====================================================
+
+  /** "Debe $X" / "A favor $X" / "Al día" */
+  textoSaldo(saldo: number): string {
+    return textoSaldoCuenta(saldo, n => this.moneda(n));
+  }
 
   moneda(n: any): string {
     return new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(n) || 0);

@@ -1,12 +1,13 @@
 import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
 import { CotizadorReparacionesService } from 'src/app/modules/admin/services/cotizador-reparaciones.service';
 import {
-  AVISO_MANO_DE_OBRA, CotizacionReparacion, ModeloReparacion, PlantillaReparaciones, RubroDelModelo, SeleccionReparacion,
+  CotizacionReparacion, OpcionRepuesto, ModeloReparacion, PlantillaReparaciones, RubroDelModelo, SeleccionReparacion,
   TipoPrecioReparacion, calcularCotizacionReparacion, productosDelModelo, rubrosDelModelo, textoPesos
 } from '../../utils/cotizador-reparaciones';
 
 /**
- * 🔧 Cotizar una reparación: modelo → qué hay que reparar (varios rubros) → un repuesto por rubro → total en $ (solo repuestos).
+ * 🔧 Cotizar una reparación: modelo → qué hay que reparar (varios rubros) → una opción por rubro → total en $.
+ * Minorista: precio final (repuesto + mano de obra + recargo). Mayorista: solo el repuesto.
  * Los precios y el stock se leen de los productos al elegir el modelo.
  * Se usa en Despacho (para armar la orden del taller), en Gestiones (para probar) y en la web.
  */
@@ -27,6 +28,8 @@ export class CotizarReparacionComponent implements OnChanges {
   @Input() mostrarSinStock = false;
   /** Campo de descuento con 2 o más repuestos (en el local; en la web no) */
   @Input() permitirDescuento = false;
+  /** Ver de qué se compone cada precio (repuesto + mano de obra + recargo). Solo en el local, nunca en la web. */
+  @Input() mostrarDesglose = false;
   @Input() textoBoton = 'Usar esta cotización';
   /** Botón secundario opcional (ej. "Solo cotizar") */
   @Input() textoBotonSecundario: string | null = null;
@@ -43,7 +46,6 @@ export class CotizarReparacionComponent implements OnChanges {
   seleccion: SeleccionReparacion = {};
   descuento: number | null = null;
   readonly textoPesos = textoPesos;
-  readonly avisoManoDeObra = AVISO_MANO_DE_OBRA;
 
   constructor(private cotizador: CotizadorReparacionesService) { }
 
@@ -81,8 +83,17 @@ export class CotizarReparacionComponent implements OnChanges {
     return r.rubro.id;
   }
 
-  trackOpcion(_: number, o: { productoId: string }) {
-    return o.productoId;
+  trackOpcion(_: number, o: OpcionRepuesto) {
+    return o.id;
+  }
+
+  /** "Repuesto $ X + mano de obra $ Y + recargo $ Z" (para el local) */
+  desglose(o: { costo?: number; manoObra?: number; recargo?: number }): string {
+    const partes: string[] = [];
+    if (o.costo) partes.push(`repuesto ${textoPesos(o.costo)}`);
+    if (o.manoObra) partes.push(`mano de obra ${textoPesos(o.manoObra)}`);
+    if (o.recargo) partes.push(`recargo ${textoPesos(o.recargo)}`);
+    return partes.join(' + ');
   }
 
   /** Elige el modelo y lee sus repuestos (precio y stock de ahora) */
@@ -132,17 +143,17 @@ export class CotizarReparacionComponent implements OnChanges {
     else {
       const conStock = r.opciones.filter(o => o.conStock);
       if (!conStock.length) return;
-      nueva[r.rubro.id] = conStock.length === 1 ? conStock[0].productoId : null;
+      nueva[r.rubro.id] = conStock.length === 1 ? conStock[0].id : null;
     }
     this.seleccion = nueva;
     if (this.cantidadElegida < 2) this.descuento = null;
   }
 
-  /** Un solo repuesto por rubro (los sin stock no se pueden elegir) */
-  elegirRepuesto(r: RubroDelModelo, productoId: string) {
-    const o = r.opciones.find(x => x.productoId === productoId);
+  /** Una sola opción por rubro (las sin stock no se pueden elegir) */
+  elegirRepuesto(r: RubroDelModelo, opcionId: string) {
+    const o = r.opciones.find(x => x.id === opcionId);
     if (!o || !o.conStock) return;
-    this.seleccion = { ...this.seleccion, [r.rubro.id]: productoId };
+    this.seleccion = { ...this.seleccion, [r.rubro.id]: opcionId };
   }
 
   get sinElegir(): string[] {

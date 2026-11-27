@@ -99,7 +99,10 @@
                 <div *ngIf="t.tipoVenta === 'cobrocuenta'" class="badge bg-warning text-dark">📒 Cobro cuenta corriente</div>
                 <div *ngIf="t.tipoVenta === 'cobrocuota'" class="badge bg-primary">🏠 Cobro cuota</div>
                 <div *ngIf="t.tipoVenta === 'refinanciacion'" class="badge bg-primary">🔁 Refinanciación</div>
+                <div *ngIf="t.tipoVenta === 'pedidoweb'" class="badge bg-success">🛍️ Pedido web #{{ t.pedido?.nroPedido }}</div>
                 <div *ngIf="t.credito" class="badge bg-light text-dark border">🏠 Venta a crédito</div>
+                <div *ngIf="t.tipoVenta === 'sena'" class="badge bg-success">💚 Seña {{ t.saldoFavor?.numero ? (t.saldoFavor.numero + '').padStart(6, '0') : '' }}</div>
+                <div *ngIf="t.tipoVenta === 'devolucionsena'" class="badge bg-secondary">↩ Devolución de seña {{ t.saldoFavor?.numero ? (t.saldoFavor.numero + '').padStart(6, '0') : '' }}</div>
                 <div *ngIf="t.tipoVenta === 'devolucion'" class="badge bg-secondary">↩ Devolución del {{ t.ventaOriginal?.nroTicket ? (t.ventaOriginal.nroTicket + '').padStart(8, '0') : '—' }}</div>
                 <div *ngIf="devueltas(t)" class="badge bg-light text-dark border" [title]="'Devuelto: ' + (totalDevuelto(t) | currency:'ARS')">↩ Con devolución</div>
               </td>
@@ -113,7 +116,10 @@
                 {{ t.cajero ? t.cajero.nombre + ' ' + t.cajero.apellido : '-' }}
                 <div class="small text-muted" *ngIf="t.usuario">sesión: {{ t.usuario.usuario || t.usuario.nombre }}</div>
               </td>
-              <td data-label="Pago">{{ pagos(t) }}</td>
+              <td data-label="Pago">
+                {{ pagos(t) }}
+                <div class="small text-muted nota-ticket" *ngIf="t.nota" [title]="t.nota">📝 {{ t.nota }}</div>
+              </td>
               <td class="text-end text-nowrap col-total" data-label="Total">{{ t.total | currency:'ARS' }}</td>
               <td data-label="Estado">
                 <span *ngIf="!t.anulada" class="badge bg-success">Vigente</span>
@@ -123,18 +129,12 @@
                 </ng-container>
               </td>
               <td class="text-nowrap col-acciones">
-                <button mat-icon-button type="button" (click)="ver(t)" matTooltip="Vista previa">
-                  <mat-icon>visibility</mat-icon>
-                </button>
-                <button mat-icon-button type="button" (click)="imprimir(t)" matTooltip="Reimprimir">
-                  <mat-icon>print</mat-icon>
-                </button>
-                <button *ngIf="puedeDevolver(t)" mat-icon-button type="button" (click)="abrirDevolucion(t)" matTooltip="Devolver productos">
-                  <mat-icon>assignment_return</mat-icon>
-                </button>
-                <button *ngIf="!t.anulada" mat-icon-button color="warn" type="button" (click)="anular(t)" matTooltip="Anular ticket">
-                  <mat-icon>block</mat-icon>
-                </button>
+                <div class="acciones-tabla">
+                  <button type="button" class="accion-tabla ver" (click)="ver(t)" title="Vista previa"><i class="fa-solid fa-eye"></i></button>
+                  <button type="button" class="accion-tabla neutro" (click)="imprimir(t)" title="Reimprimir"><i class="fa-solid fa-print"></i></button>
+                  <button *ngIf="puedeDevolver(t)" type="button" class="accion-tabla pendiente" (click)="abrirDevolucion(t)" title="Devolver productos"><i class="fa-solid fa-rotate-left"></i></button>
+                  <button *ngIf="!t.anulada" type="button" class="accion-tabla eliminar" (click)="anular(t)" title="Anular ticket"><i class="fa-solid fa-ban"></i></button>
+                </div>
               </td>
             </tr>
             <tr *ngIf="!cargando && filtrados.length === 0">

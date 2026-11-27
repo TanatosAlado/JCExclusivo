@@ -87,3 +87,40 @@ mat-form-field {
     width: 100%;
   }
 }
+
+/* Footer de la tienda */
+.ancho-completo { width: 100%; margin-bottom: 14px; }
+.ayuda-bloque { margin: -4px 0 14px; color: #6b7280; font-size: .85rem; }
+
+.ayuda-mp { margin: 6px 0 0; font-size: .85rem; color: #6b7280; }
+
+/* 🔧 Servicio técnico */
+.subtitulo-st { font-size: .92rem; font-weight: 700; color: #374151; margin: 14px 0 10px; }
+.filas-st { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+.fila-st { display: flex; gap: 8px; align-items: flex-start; padding: 10px; border: 1px solid #eceef2; border-radius: 10px; background: #fafbfc; }
+.campo-icono { flex: 0 0 76px; width: 76px; }
+.campos-st { flex: 1; display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; min-width: 0; }
+.campos-st.dos { grid-template-columns: 1.4fr 1fr; }
+.botones-fila { display: flex; flex-direction: row; }
+@media (max-width: 640px) {
+  .fila-st { flex-wrap: wrap; }
+  .campos-st, .campos-st.dos { grid-template-columns: 1fr; flex-basis: calc(100% - 84px); }
+  .botones-fila { width: 100%; justify-content: flex-end; }
+}
+
+/* 👋 Vista previa de la pestaña del navegador */
+.vista-pestana {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 8px 14px;
+  border-radius: 10px 10px 0 0;
+  background: #eef1f5;
+  border: 1px solid #dde2ea;
+  border-bottom: 0;
+  font-size: .85rem;
+  color: #333;
+}
+.vista-pestana-icono img { width: 16px; height: 16px; display: block; }
+.vista-pestana-texto { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

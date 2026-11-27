@@ -10,10 +10,10 @@
       <strong>Avisos</strong>
       <small class="text-muted">{{ cantidad ? cantidad + ' pendiente' + (cantidad === 1 ? '' : 's') : 'Nada pendiente' }}</small>
     </div>
-    <div *ngIf="!cantidad" class="vacio">🎉 No hay pedidos pendientes.</div>
+    <div *ngIf="!cantidad" class="vacio">🎉 No hay nada pendiente.</div>
     <button *ngFor="let a of lista; trackBy: trackAviso" type="button" class="aviso" (click)="ir(a)">
-      <span class="icono" [class.mayorista]="a.tipo === 'mayorista'">
-        <i class="fas" [ngClass]="a.tipo === 'pedido' ? 'fa-shopping-bag' : 'fa-store'"></i>
+      <span class="icono" [class.mayorista]="a.tipo === 'mayorista'" [class.stock]="a.tipo === 'stock' || a.tipo === 'stockok'">
+        <i class="fas" [ngClass]="iconoAviso(a)"></i>
       </span>
       <span class="texto">
         <span class="titulo">{{ a.titulo }}</span>
@@ -22,8 +22,9 @@
       <small class="cuando">{{ haceCuanto(a.fecha) }}</small>
     </button>
     <div *ngIf="cantidad > lista.length" class="mas">y {{ cantidad - lista.length }} más…</div>
-    <div class="pie">
-      <button type="button" class="btn btn-sm btn-dark w-100" (click)="ir(null)">Ver pedidos</button>
+    <div class="pie d-flex gap-2">
+      <button type="button" class="btn btn-sm btn-dark flex-fill" (click)="ir(null)">Ver pedidos</button>
+      <button type="button" class="btn btn-sm btn-outline-dark flex-fill" (click)="ir(null, '/gestiones/avisos-stock')">🔔 Avisos de stock</button>
     </div>
   </div>
 </div>
@@ -31,12 +32,12 @@
 <!-- Aviso flotante cuando entra algo nuevo -->
 <div class="flotantes" aria-live="polite">
   <div *ngFor="let a of flotantes; trackBy: trackAviso" class="flotante" role="status" (click)="ir(a)">
-    <span class="icono" [class.mayorista]="a.tipo === 'mayorista'">
-      <i class="fas" [ngClass]="a.tipo === 'pedido' ? 'fa-shopping-bag' : 'fa-store'"></i>
+    <span class="icono" [class.mayorista]="a.tipo === 'mayorista'" [class.stock]="a.tipo === 'stock' || a.tipo === 'stockok'">
+      <i class="fas" [ngClass]="iconoAviso(a)"></i>
     </span>
     <span class="texto">
       <span class="titulo">{{ a.etiqueta }}</span>
-      <span class="detalle">{{ a.tipo === 'pedido' ? a.titulo + ' · ' : '' }}{{ a.detalle }}</span>
+      <span class="detalle">{{ a.tipo === 'pedido' || a.tipo === 'stock' || a.tipo === 'stockok' ? a.titulo + ' · ' : '' }}{{ a.detalle }}</span>
     </span>
     <button type="button" class="cerrar" (click)="cerrarFlotante(a, $event)" aria-label="Cerrar aviso">×</button>
   </div>

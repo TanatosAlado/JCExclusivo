@@ -21,6 +21,131 @@
       </div>
     </section>
 
+    <!-- 🦶 Footer de la tienda -->
+    <section class="bloque">
+      <h2 class="titulo-bloque"><i class="fas fa-store"></i> Footer de la tienda</h2>
+      <p class="ayuda-bloque">Lo que se ve al final de la tienda. El WhatsApp y el mail salen de "Contacto".</p>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ancho-completo">
+        <mat-label>Nosotros</mat-label>
+        <textarea matInput formControlName="nosotros" rows="4" maxlength="800"
+          placeholder="Contá quiénes son: qué venden, desde cuándo, qué los distingue…"></textarea>
+        <mat-hint align="end">{{ infoForm.get('nosotros')?.value?.length || 0 }}/800 · Si queda vacío, se muestra un texto general.</mat-hint>
+      </mat-form-field>
+      <div class="grilla">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Dirección del local</mat-label>
+          <input matInput formControlName="direccion" placeholder="Ej: Av. Aristóbulo del Valle 6471">
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Ciudad</mat-label>
+          <input matInput formControlName="ciudad" placeholder="Ej: Santa Fe">
+        </mat-form-field>
+      </div>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ancho-completo">
+        <mat-label>Horarios (opcional)</mat-label>
+        <textarea matInput formControlName="horarios" rows="2" maxlength="300"
+          placeholder="Ej: Lunes a viernes de 9:30 a 20 h · Sábados de 9:30 a 13 h y de 17 a 20 h"></textarea>
+        <mat-hint>Si queda vacío, no se muestran horarios.</mat-hint>
+      </mat-form-field>
+      <div class="grilla">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Instagram (opcional)</mat-label>
+          <input matInput formControlName="instagram" placeholder="Ej: https://instagram.com/jcexclusivo">
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Facebook (opcional)</mat-label>
+          <input matInput formControlName="facebook" placeholder="Ej: https://facebook.com/jcexclusivo">
+        </mat-form-field>
+      </div>
+    </section>
+
+    <!-- 👋 Mensaje de la pestaña del navegador -->
+    <section class="bloque">
+      <h2 class="titulo-bloque"><i class="fas fa-window-maximize"></i> Mensaje en la pestaña</h2>
+      <p class="ayuda-bloque">Cuando el cliente se va a otra pestaña, el título de la tienda pasa como una marquesina con este mensaje.</p>
+      <mat-checkbox formControlName="mensajePestanaActivo">Mostrar el mensaje</mat-checkbox>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ancho-completo mt-2"
+        *ngIf="infoForm.get('mensajePestanaActivo')?.value">
+        <mat-label>Mensaje</mat-label>
+        <input matInput formControlName="mensajePestana" [maxlength]="maxMensajePestana" [placeholder]="mensajePestanaDefecto">
+        <mat-hint>Si queda vacío: "{{ mensajePestanaDefecto }}". Podés usar emojis.</mat-hint>
+        <mat-hint align="end">{{ infoForm.get('mensajePestana')?.value?.length || 0 }}/{{ maxMensajePestana }}</mat-hint>
+      </mat-form-field>
+      <div class="vista-pestana" *ngIf="infoForm.get('mensajePestanaActivo')?.value">
+        <span class="vista-pestana-icono"><img src="favicon.ico" alt=""></span>
+        <span class="vista-pestana-texto">{{ (infoForm.get('mensajePestana')?.value || '').trim() || mensajePestanaDefecto }}</span>
+      </div>
+    </section>
+
+    <!-- 🔧 Servicio técnico -->
+    <section class="bloque" formGroupName="servicioTecnico">
+      <h2 class="titulo-bloque"><i class="fas fa-tools"></i> Servicio técnico</h2>
+      <p class="ayuda-bloque">Lo que se ve en la página <a routerLink="/servicio-tecnico" target="_blank">Servicio técnico</a> de la tienda.</p>
+
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ancho-completo">
+        <mat-label>Frase de presentación</mat-label>
+        <textarea matInput formControlName="intro" rows="2" [maxlength]="limitesST.intro" [placeholder]="introSTDefecto"></textarea>
+        <mat-hint align="end">Si queda vacío, se muestra el texto de ejemplo.</mat-hint>
+      </mat-form-field>
+
+      <h3 class="subtitulo-st">Qué reparamos</h3>
+      <div formArrayName="servicios" class="filas-st">
+        <div *ngFor="let s of serviciosST.controls; let i = index; let ultimo = last; let primero = first" [formGroupName]="i" class="fila-st">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="campo-icono">
+            <mat-label>Ícono</mat-label>
+            <input matInput formControlName="icono" [maxlength]="limitesST.icono">
+          </mat-form-field>
+          <div class="campos-st">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Servicio</mat-label>
+              <input matInput formControlName="titulo" [maxlength]="limitesST.titulo" placeholder="Ej: Cambio de pantalla">
+            </mat-form-field>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Detalle (opcional)</mat-label>
+              <input matInput formControlName="detalle" [maxlength]="limitesST.detalle" placeholder="Ej: Pantallas rotas, manchas o touch que no responde.">
+            </mat-form-field>
+          </div>
+          <div class="botones-fila">
+            <button mat-icon-button type="button" (click)="moverServicioST(i, -1)" [disabled]="primero" title="Subir"><mat-icon>arrow_upward</mat-icon></button>
+            <button mat-icon-button type="button" (click)="moverServicioST(i, 1)" [disabled]="ultimo" title="Bajar"><mat-icon>arrow_downward</mat-icon></button>
+            <button mat-icon-button type="button" (click)="quitarServicioST(i)" title="Quitar"><mat-icon>delete</mat-icon></button>
+          </div>
+        </div>
+      </div>
+      <button mat-stroked-button type="button" (click)="agregarServicioST()" [disabled]="serviciosST.length >= limitesST.servicios">
+        <mat-icon>add</mat-icon> Agregar servicio
+      </button>
+
+      <h3 class="subtitulo-st">Garantía</h3>
+      <p class="ayuda-bloque">Cargá el plazo de cada tipo de reparación. Mientras no haya ninguno, se muestra: "{{ garantiaSTGeneral }}"</p>
+      <div formArrayName="garantias" class="filas-st">
+        <div *ngFor="let g of garantiasST.controls; let i = index" [formGroupName]="i" class="fila-st">
+          <div class="campos-st dos">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Reparación</mat-label>
+              <input matInput formControlName="reparacion" [maxlength]="limitesST.reparacion" placeholder="Ej: Pantallas">
+            </mat-form-field>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Plazo</mat-label>
+              <input matInput formControlName="plazo" [maxlength]="limitesST.plazo" placeholder="Ej: 90 días">
+            </mat-form-field>
+          </div>
+          <div class="botones-fila">
+            <button mat-icon-button type="button" (click)="quitarGarantiaST(i)" title="Quitar"><mat-icon>delete</mat-icon></button>
+          </div>
+        </div>
+      </div>
+      <button mat-stroked-button type="button" (click)="agregarGarantiaST()" [disabled]="garantiasST.length >= limitesST.garantias">
+        <mat-icon>add</mat-icon> Agregar plazo de garantía
+      </button>
+
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ancho-completo mt-3">
+        <mat-label>Aclaraciones de la garantía (opcional)</mat-label>
+        <textarea matInput formControlName="notaGarantia" rows="3" [maxlength]="limitesST.nota"
+          placeholder="Ej: La garantía cubre el repuesto colocado y la mano de obra. No cubre golpes, humedad ni equipos abiertos por terceros."></textarea>
+      </mat-form-field>
+    </section>
+
     <!-- Transferencias minoristas -->
     <section class="bloque">
       <h2 class="titulo-bloque"><i class="fas fa-user"></i> Transferencias minoristas</h2>
@@ -111,6 +236,16 @@
           <mat-hint>En el local y en la tienda (solo productos y accesorios, no equipos).</mat-hint>
         </mat-form-field>
       </div>
+    </section>
+
+    <!-- 💳 Mercado Pago -->
+    <section class="bloque">
+      <h2 class="titulo-bloque"><i class="fas fa-credit-card"></i> Mercado Pago</h2>
+      <mat-checkbox formControlName="mercadoPagoActivo">Ofrecer Mercado Pago en la tienda (minoristas e invitados)</mat-checkbox>
+      <p class="ayuda-mp">
+        Prendelo cuando las claves de Mercado Pago ya estén cargadas en el servidor. Sin descuento por transferencia;
+        si el cliente no paga en 24 h, el pedido se cancela solo y vuelve el stock.
+      </p>
     </section>
 
     <div class="acciones">

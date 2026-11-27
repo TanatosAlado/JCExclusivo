@@ -14,6 +14,7 @@ interface TotalesPorMetodo {
   efectivo: number;
   tarjeta: number;
   transferencia: number;
+  mercadopago: number;
   otros: number;
 }
 
@@ -62,7 +63,7 @@ export class CajaComponent implements OnInit {
   totalLocal = 0;
   cantidadWeb = 0;
   cantidadLocal = 0;
-  porMetodo: TotalesPorMetodo = { efectivo: 0, tarjeta: 0, transferencia: 0, otros: 0 };
+  porMetodo: TotalesPorMetodo = { efectivo: 0, tarjeta: 0, transferencia: 0, mercadopago: 0, otros: 0 };
 
   cargando = false;
   private nombresSucursales: { [id: string]: string } = {};
@@ -289,7 +290,7 @@ export class CajaComponent implements OnInit {
     this.totalEgresos = egresos.reduce((acc, m) => acc + m.monto, 0);
     this.saldo = this.totalIngresos - this.totalEgresos;
 
-    const porMetodo: TotalesPorMetodo = { efectivo: 0, tarjeta: 0, transferencia: 0, otros: 0 };
+    const porMetodo: TotalesPorMetodo = { efectivo: 0, tarjeta: 0, transferencia: 0, mercadopago: 0, otros: 0 };
     for (const m of ingresos) {
       porMetodo[this.normalizarMetodo(m.metodoPago)] += m.monto;
     }
@@ -332,6 +333,7 @@ export class CajaComponent implements OnInit {
   /** Unifica los nombres de método de pago de la web y del local */
   normalizarMetodo(metodo?: string): keyof TotalesPorMetodo {
     const m = (metodo || '').toLowerCase();
+    if (m.includes('mercadopago') || m.includes('mercado pago')) return 'mercadopago';
     if (m.includes('efectivo')) return 'efectivo';
     if (m.includes('tarjeta')) return 'tarjeta';
     if (m.includes('transferencia') || m.includes('qr')) return 'transferencia';

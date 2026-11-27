@@ -128,9 +128,215 @@ mat-paginator {
 
 
 
-/* 🎨 Fondo de prueba de la paleta de colores (solo en el navegador del admin que lo eligió) */
-body.fondo-prueba,
-body.fondo-prueba .app-container,
-body.fondo-prueba .main-content {
-  background-color: var(--color-fondo-prueba) !important;
+/* 🪟 Detalle de producto en modal (tienda) */
+.detalle-producto-dialog .mat-mdc-dialog-surface,
+.detalle-producto-dialog .mdc-dialog__surface {
+  border-radius: 18px;
+  overflow-x: hidden;
 }
+.detalle-producto-dialog .mat-mdc-dialog-container { padding: 0; }
+@media (max-width: 768px) {
+  .cdk-overlay-pane.detalle-producto-dialog {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 100%;
+    max-height: 100% !important;
+  }
+  .detalle-producto-dialog .mat-mdc-dialog-surface,
+  .detalle-producto-dialog .mdc-dialog__surface { border-radius: 0; }
+}
+
+/* 📱 Modales con teclado en pantalla (iPad): ver shared/utils/dialogo-teclado.ts.
+   El formulario hace scroll adentro y los botones quedan siempre a la vista. */
+.cdk-overlay-pane.dialogo-teclado { max-height: calc(100dvh - 16px); }
+.dialogo-teclado .mat-mdc-dialog-container,
+.dialogo-teclado .mdc-dialog__container,
+.dialogo-teclado .mat-mdc-dialog-surface,
+.dialogo-teclado .mdc-dialog__surface {
+  height: auto !important;
+  max-height: inherit !important;
+}
+.dialogo-teclado .mat-mdc-dialog-surface,
+.dialogo-teclado .mdc-dialog__surface {
+  display: flex !important;
+  flex-direction: column;
+  overflow: hidden !important;
+}
+.dialogo-teclado .mat-mdc-dialog-surface > * {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.dialogo-teclado .mat-mdc-dialog-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none !important;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.dialogo-teclado .mat-mdc-dialog-actions {
+  flex: 0 0 auto;
+  background: #fff;
+}
+/* Con el teclado abierto se esconde el logo de arriba para ganar lugar */
+.dialogo-teclado.teclado-abierto .imagen-central { display: none !important; }
+/* Alta de orden: Guardar / Cancelar pegados abajo mientras se hace scroll */
+.dialogo-teclado app-alta-orden .acciones {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: #fff;
+  padding: 8px 0;
+  margin-bottom: 0;
+}
+
+/* =====================================================
+   🔘 Acciones de tablas (mismo formato que Gestión de Services y Reparaciones)
+   <div class="acciones-tabla">
+     <a class="accion-tabla ver" title="Ver" (click)="…"><i class="fa-solid fa-eye"></i></a>
+   </div>
+   Variantes de color: ver / editar (azul) · ok (verde) · pendiente (ámbar) · neutro (gris) · eliminar (rojo)
+   ===================================================== */
+.acciones-tabla {
+  display: inline-grid;
+  grid-auto-flow: column;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+}
+.accion-tabla {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  text-decoration: none;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--color-primario, #204977);
+  background: #eef2f8;
+  border: 1px solid transparent;
+  transition: transform .12s, box-shadow .12s, border-color .12s;
+  user-select: none;
+}
+.accion-tabla:hover {
+  transform: translateY(-1px);
+  border-color: currentColor;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .12);
+  text-decoration: none;
+}
+.accion-tabla:active { transform: none; }
+.accion-tabla:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.accion-tabla:disabled, .accion-tabla.deshabilitada {
+  opacity: .45; cursor: not-allowed; transform: none; box-shadow: none; border-color: transparent;
+}
+.accion-tabla.ok        { color: #1e8e4a; background: #e7f5ec; }
+.accion-tabla.pendiente { color: #9a6700; background: #fff4d6; }
+.accion-tabla.neutro    { color: #475569; background: #eef1f5; }
+.accion-tabla.eliminar  { color: #c62828; background: #fdecec; }
+
+/* =====================================================================
+   🌙 MODO OSCURO de la tienda (botón en el navbar, lo elige cada cliente).
+   Se activa con la clase "tema-oscuro" en <html> (TemaService). No se usa en Gestiones ni Despacho.
+   Los !important son para ganarle a los estilos de cada componente.
+   ===================================================================== */
+html.tema-oscuro {
+  color-scheme: dark;
+  --osc-fondo: #0e131a;
+  --osc-sup: #171e29;
+  --osc-sup2: #1f2835;
+  --osc-borde: #2c3747;
+  --osc-texto: #e6e9ef;
+  --osc-texto2: #a9b1bf;
+  --osc-acento: #8fb6ff;
+}
+html.tema-oscuro body { background: var(--osc-fondo) !important; color: var(--osc-texto); }
+
+/* Superficies (tarjetas, paneles, modales) */
+html.tema-oscuro :is(
+  .card-producto, .categoria, .offcanvas, .card, .modal-content, .dropdown-menu, .list-group-item,
+  .mat-mdc-card, .mat-mdc-dialog-surface, .swal2-popup, .invitacion, .filtros-card, .filter-bar, .mi-iphone,
+  .st-servicio, .st-bloque, .st-garantia, .st-garantia-fila, .tarjeta, .checkout-vacio, .detalle-producto,
+  .equipo-card, .galeria-contenido, .panel-avisos, .aviso, .flotante, .orden-container, .bloque, .compra,
+  .formulario, .encabezado, .cc-saldo, .cc-dato, .cc-lista li, .cr-tarjeta, .cr-cuotas li, .rep-tarjeta,
+  .opciones-envio label, .st-pasos li, .avisame, .mensaje-informativo, .sin-resultados-modelo, .page-link, .mapa,
+  button.modelo, .rubro, .calidad, .capacidad, .modelo-btn, .chip-modelo button, .chip:not(.bateria):not(.grado), .filtros button,
+  .rep-vistas button, .st-btn-claro, .btn-opciones, .btn-llegar, .btn-ingresar, .btn-cuenta, .btn-copiar,
+  .chip-pago, .redes a, .galeria-miniaturas button, .miniaturas-fotos button, .cerrar-modal, .flecha, .badge-marca, .btn-cantidad
+) {
+  background-color: var(--osc-sup) !important;
+  color: var(--osc-texto) !important;
+  border-color: var(--osc-borde) !important;
+}
+/* Botones / chips sobre una tarjeta: un tono más claro que la tarjeta */
+html.tema-oscuro :is(.btn-opciones, .btn-llegar, .modelo-btn, .chip-modelo button, .chip:not(.bateria):not(.grado), .filtros button,
+  .rep-vistas button, .st-btn-claro, .btn-copiar, .chip-pago, .redes a, .page-link, button.modelo, .rubro,
+  .calidad, .capacidad, .cerrar-modal, .flecha, .badge-marca, .btn-cantidad, .st-icono, .rep-icono, .mi-iphone-icono, .cc-icono) {
+  background-color: var(--osc-sup2) !important;
+}
+html.tema-oscuro :is(.modelo-btn, .chip-modelo button, .rubro, .calidad, .capacidad, button.modelo, .filtros button, .rep-vistas button):is(.activo, .activa, .seleccionado, .tildado, .active) {
+  background-color: #23406e !important; border-color: var(--osc-acento) !important; color: #fff !important;
+}
+html.tema-oscuro .page-item.active .page-link { background-color: #2f6fd6 !important; color: #fff !important; }
+
+/* Textos */
+html.tema-oscuro .main-content :is(h1, h2, h3, h4, h5, h6, label, .form-check-label, .nombre-producto, .st-sub,
+  .st-pasos strong, .st-pasos p, .st-servicio p, .st-nota, .mi-iphone-label, .productos-header span,
+  .universales, .opcion-rubro, .modelo-texto, .rep-motivo, .cr-proxima, .dialog-message, .titulo),
+html.tema-oscuro :is(.offcanvas, .modal-content, .mat-mdc-dialog-surface, .invitacion, .swal2-popup) :is(h1, h2, h3, h4, h5, h6, p, label, li, strong, span:not(.badge):not(.badge-cantidad)) {
+  color: var(--osc-texto) !important;
+}
+html.tema-oscuro :is(.text-muted, .text-secondary, small, .precio-medio, .precio-anterior, .st-etiqueta) { color: var(--osc-texto2) !important; }
+html.tema-oscuro .text-dark { color: var(--osc-texto) !important; }
+html.tema-oscuro .card-producto .precio:not(.oferta) { color: var(--osc-texto) !important; }
+html.tema-oscuro .precio-medio strong { color: var(--osc-acento) !important; }
+html.tema-oscuro .precio-cuotas { color: #5fd08b !important; }
+html.tema-oscuro a:not(.btn):not(.nav-link):not(.mi-cuenta-link):not(.page-link) { color: var(--osc-acento); }
+html.tema-oscuro hr { border-color: var(--osc-borde); opacity: 1; }
+
+/* Formularios */
+html.tema-oscuro :is(.form-control, .form-select, .mi-iphone-select, input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select) {
+  background-color: var(--osc-sup2) !important;
+  color: var(--osc-texto) !important;
+  border-color: var(--osc-borde) !important;
+}
+html.tema-oscuro :is(input, textarea)::placeholder { color: #7d8797 !important; }
+html.tema-oscuro .form-check-input:not(:checked) { background-color: var(--osc-sup2); border-color: #5b6678; }
+html.tema-oscuro .btn-close { filter: invert(1) grayscale(1) brightness(2); }
+html.tema-oscuro .btn-outline-dark { color: var(--osc-texto) !important; border-color: var(--osc-texto2) !important; }
+html.tema-oscuro .btn-outline-dark:hover { background: var(--osc-sup2) !important; }
+html.tema-oscuro .btn-light { background: var(--osc-sup2) !important; color: var(--osc-texto) !important; border-color: var(--osc-borde) !important; }
+html.tema-oscuro .agregar-carrito:disabled { background: #2a3240 !important; color: #8a93a3 !important; }
+
+/* Fotos de producto: se dejan sobre blanco suave (las fotos vienen con fondo blanco) */
+html.tema-oscuro :is(.card-img, .image-container, .equipo-img, .galeria-foto) { background-color: #f2f3f5 !important; }
+
+/* Avisos de error / alerta: versión oscura */
+html.tema-oscuro :is(.seleccion-error, .alerta, .aviso.error, .mensaje.mal, .error) {
+  background-color: #3a1d22 !important; color: #ffb4b4 !important; border-color: #6b2b33 !important;
+}
+html.tema-oscuro :is(.aviso-mano) { background-color: #3a3016 !important; color: #ffd98a !important; border-color: #6b5a24 !important; }
+
+/* Tablas (Bootstrap) */
+html.tema-oscuro .table { --bs-table-bg: transparent; --bs-table-color: var(--osc-texto); border-color: var(--osc-borde); }
+
+/* Fondo de la tienda: el logo original (oscuro) se invierte para que se vea sobre fondo oscuro */
+html.tema-oscuro .fondo-tienda.fondo-original { filter: invert(1); }
+
+/* Botón 🌙/☀️ del navbar */
+.btn-tema {
+  background: transparent; border: 1px solid rgba(255,255,255,.25); color: #fff;
+  width: 34px; height: 34px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; cursor: pointer; transition: background .2s;
+}
+.btn-tema:hover { background: rgba(255,255,255,.12); }
+.btn-tema i { font-size: 1rem; }

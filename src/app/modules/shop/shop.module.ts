@@ -10,6 +10,7 @@ import { BannerComponent } from './views/banner/banner.component';
 import { DetalleProductoComponent } from './views/detalle-producto/detalle-producto.component';
 import { CheckoutComponent } from './views/checkout/checkout.component';
 import { ItemEquipoComponent } from './views/item-equipo/item-equipo.component';
+import { DetalleEquipoComponent } from './views/detalle-equipo/detalle-equipo.component';
 import { GaleriaFotosComponent } from './components/galeria-fotos/galeria-fotos.component';
 import { MiCuentaComponent } from './views/mi-cuenta/mi-cuenta.component';
 
@@ -26,6 +27,7 @@ import { MiCuentaComponent } from './views/mi-cuenta/mi-cuenta.component';
     DetalleProductoComponent,
     CheckoutComponent,
     ItemEquipoComponent,
+    DetalleEquipoComponent,
     GaleriaFotosComponent,
     MiCuentaComponent
   ],

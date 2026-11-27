@@ -2,17 +2,102 @@
  * 💳 Pago online de los pedidos web (funciones puras, se prueban sin Angular).
  *
  *  - Minoristas e invitados: Transferencia (con el % de descuento de Gestiones → Empresa, solo sobre productos).
- *    Con retiro en sucursal también pueden elegir "Pagar al retirar". Mercado Pago queda preparado (apagado).
+ *    Con retiro en sucursal también pueden elegir pagar al retirar: Efectivo (con el % de descuento en efectivo de
+ *    Gestiones → Empresa, solo sobre productos) o Tarjeta (hasta 3 cuotas sin interés, excepto equipos).
+ *    Mercado Pago (sin descuento por transferencia): se prende en Gestiones → Empresa (mercadoPagoActivo)
+ *    cuando las claves de Mercado Pago ya están cargadas. Si no se paga en 24 h, el pedido se cancela solo.
  *  - Mayoristas: como siempre (efectivo o transferencia/QR con envío; con retiro no se elige).
  *  - El comprobante es opcional: se puede subir en el checkout o después (link del pedido / Mi cuenta).
  *  - El pago lo valida un administrador en Gestiones → Pedidos.
  */
 
-export type MetodoPagoWeb = 'transferencia' | 'mercadopago' | 'al-retirar' | 'efectivo' | 'qr';
+import { CUOTAS_SIN_INTERES } from './cuotas';
+
+export type MetodoPagoWeb = 'transferencia' | 'mercadopago' | 'al-retirar' | 'efectivo' | 'tarjeta' | 'qr';
+// ('al-retirar' queda solo para pedidos viejos: ahora al retirar se elige Efectivo o Tarjeta)
 export type EntregaWeb = 'domicilio' | 'local';
 
-/** 🔒 Mercado Pago: preparado pero apagado hasta que se integre */
+/** 🔒 Mercado Pago: se prende desde Gestiones → Empresa (InfoEmpresa.mercadoPagoActivo) */
 export const MERCADO_PAGO_ACTIVO = false;
+
+/** ¿Se ofrece Mercado Pago en la tienda? */
+export function mercadoPagoActivo(info: any): boolean {
+  return info?.mercadoPagoActivo === true;
+}
+
+// =====================================================
+// 💳 Mercado Pago (el estado lo escribe SOLO el servidor: functions/mercadopago.js)
+// =====================================================
+
+export type EstadoPagoMP = 'iniciado' | 'pendiente' | 'aprobado' | 'rechazado' | 'vencido' | 'devuelto';
+
+export interface PagoMercadoPago {
+  estado: EstadoPagoMP;
+  monto: number;                // total del pedido al crearlo
+  creado: any;                  // hora del servidor (vence a las 24 h)
+  venceEn?: string | null;
+  linkPago?: string | null;
+  preferenciaId?: string | null;
+  paymentId?: string | null;    // nº de operación de Mercado Pago
+  status?: string;
+  detalle?: string;
+  montoPagado?: number;
+  neto?: number | null;         // lo que queda después de la comisión
+  medio?: string;               // visa, master, account_money…
+  tipoMedio?: string;           // credit_card, debit_card, account_money…
+  cuotas?: number;
+  fechaAprobado?: string | null;
+  motivoRechazo?: string | null;
+  revisar?: string | null;      // algo raro (monto distinto, pagó después de vencido…)
+  vencidoEn?: string | null;
+}
+
+export const HORAS_PAGO_MP = 24;
+
+export const TEXTO_ESTADO_MP: Record<EstadoPagoMP, string> = {
+  'iniciado': 'Esperando el pago',
+  'pendiente': 'Pago en revisión',
+  'aprobado': 'Pagado con Mercado Pago',
+  'rechazado': 'Pago rechazado',
+  'vencido': 'Venció sin pagar',
+  'devuelto': 'Pago devuelto'
+};
+
+/** Cuándo vence el pago (24 h desde que se hizo el pedido) */
+export function vencimientoPagoMP(pago: PagoMercadoPago | null | undefined): Date | null {
+  if (!pago) return null;
+  if (pago.venceEn) { const d = new Date(pago.venceEn); if (!isNaN(d.getTime())) return d; }
+  const c: any = pago.creado;
+  const base = c?.toDate ? c.toDate() : (typeof c?.seconds === 'number' ? new Date(c.seconds * 1000) : (c ? new Date(c) : null));
+  return base && !isNaN(base.getTime()) ? new Date(base.getTime() + HORAS_PAGO_MP * 3600 * 1000) : null;
+}
+
+/** ¿El cliente todavía puede pagar? */
+export function puedePagarMP(pago: PagoMercadoPago | null | undefined, coleccion = 'Pedidos Pendientes', ahora = new Date()): boolean {
+  if (!pago || coleccion !== 'Pedidos Pendientes') return false;
+  if (!['iniciado', 'rechazado'].includes(pago.estado)) return false;
+  const vence = vencimientoPagoMP(pago);
+  return !vence || ahora.getTime() < vence.getTime();
+}
+
+/** "Visa · 3 cuotas", "Dinero en cuenta" */
+export function textoMedioMP(pago: PagoMercadoPago | null | undefined): string {
+  if (!pago?.medio && !pago?.tipoMedio) return '';
+  const tipos: Record<string, string> = {
+    account_money: 'Dinero en cuenta', credit_card: 'Tarjeta de crédito', debit_card: 'Tarjeta de débito',
+    prepaid_card: 'Tarjeta prepaga', digital_currency: 'Mercado Crédito', digital_wallet: 'Billetera'
+  };
+  const medio = pago.medio && pago.medio !== pago.tipoMedio && pago.medio !== 'account_money'
+    ? pago.medio.charAt(0).toUpperCase() + pago.medio.slice(1) : (tipos[pago.tipoMedio || ''] || tipos[pago.medio || ''] || pago.medio || '');
+  const cuotas = (Number(pago.cuotas) || 1) > 1 ? ` · ${pago.cuotas} cuotas` : '';
+  return medio + cuotas;
+}
+
+/** ¿El pedido está pagado con Mercado Pago (y sin nada para revisar)? */
+export function pagadoConMP(pedido: any): boolean {
+  const p = pedido?.pagoMercadoPago;
+  return p?.estado === 'aprobado' && !p?.revisar;
+}
 
 export type EstadoPagoTransferencia = 'esperando' | 'por-verificar' | 'aprobado' | 'rechazado';
 
@@ -51,7 +136,8 @@ export const MAX_COMPROBANTES = 10;
 export const TIPOS_COMPROBANTE = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'];
 
 /** Opciones de pago según el cliente y la entrega */
-export function opcionesPagoWeb(esMayorista: boolean, entrega: EntregaWeb | '', porcentajeTransferencia: number, mpActivo = MERCADO_PAGO_ACTIVO): OpcionPagoWeb[] {
+export function opcionesPagoWeb(esMayorista: boolean, entrega: EntregaWeb | '', porcentajeTransferencia: number, mpActivo = MERCADO_PAGO_ACTIVO,
+  porcentajeEfectivo = 0): OpcionPagoWeb[] {
   if (!entrega) return [];
   if (esMayorista) {
     return entrega === 'domicilio'
@@ -64,8 +150,23 @@ export function opcionesPagoWeb(esMayorista: boolean, entrega: EntregaWeb | '', 
     texto: pct > 0 ? `Transferencia (${pct}% OFF)` : 'Transferencia',
     detalle: pct > 0 ? `${pct}% de descuento en productos y accesorios (no en equipos)` : undefined
   }];
-  if (mpActivo) lista.push({ valor: 'mercadopago', texto: 'Mercado Pago', detalle: 'Tarjeta, dinero en cuenta o cuotas' });
-  if (entrega === 'local') lista.push({ valor: 'al-retirar', texto: 'Pagar al retirar', detalle: 'Pagás en el local cuando lo retirás' });
+  if (mpActivo) lista.push({
+    valor: 'mercadopago', texto: 'Mercado Pago',
+    detalle: 'Tarjeta de crédito o débito, dinero en cuenta o cuotas' + (pct > 0 ? ' (sin el descuento por transferencia)' : '')
+  });
+  if (entrega === 'local') {
+    const pe = Number(porcentajeEfectivo) || 0;
+    lista.push({
+      valor: 'efectivo',
+      texto: pe > 0 ? `Efectivo al retirar (${pe}% OFF)` : 'Efectivo al retirar',
+      detalle: pe > 0 ? `${pe}% de descuento en productos y accesorios (no en equipos). Pagás en el local.` : 'Pagás en el local cuando lo retirás'
+    });
+    lista.push({
+      valor: 'tarjeta',
+      texto: 'Tarjeta al retirar',
+      detalle: `Débito o crédito en el local. Hasta ${CUOTAS_SIN_INTERES} cuotas sin interés (excepto equipos)`
+    });
+  }
   return lista;
 }
 
@@ -75,7 +176,8 @@ export function textoPagoPedido(metodo: MetodoPagoWeb | '', entrega: EntregaWeb 
     case 'transferencia': case 'qr': return 'Transferencia';
     case 'mercadopago': return 'Mercado Pago';
     case 'al-retirar': return 'Pago al retirar';
-    case 'efectivo': return 'Efectivo';
+    case 'efectivo': return entrega === 'local' ? 'Efectivo al retirar' : 'Efectivo';
+    case 'tarjeta': return 'Tarjeta al retirar';
     default: return entrega === 'local' ? 'S/P' : 'S/P';
   }
 }
@@ -166,4 +268,22 @@ export const TEXTO_ESTADO_PAGO: Record<EstadoPagoTransferencia, string> = {
 export function textoTamano(bytes: number): string {
   const b = Number(bytes) || 0;
   return b >= 1024 * 1024 ? (b / 1024 / 1024).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+}
+
+/**
+ * % de descuento por medio de pago (minoristas e invitados, solo sobre productos y accesorios):
+ * transferencia → el de transferencia; efectivo al retirar → el de efectivo. El resto, 0.
+ */
+export function porcentajeDescuentoPago(metodo: MetodoPagoWeb | '', esMayorista: boolean, entrega: EntregaWeb | '',
+  porcentajeTransferencia: number, porcentajeEfectivo: number): number {
+  if (esMayorista) return 0;
+  const tope = (p: any) => Math.min(100, Math.max(0, Number(p) || 0));
+  if (metodo === 'transferencia') return tope(porcentajeTransferencia);
+  if (metodo === 'efectivo' && entrega === 'local') return tope(porcentajeEfectivo);
+  return 0;
+}
+
+/** "transferencia" / "efectivo" para los textos del descuento */
+export function textoDescuentoPago(metodo: MetodoPagoWeb | ''): string {
+  return metodo === 'efectivo' ? 'pago en efectivo' : 'transferencia';
 }

@@ -3,7 +3,8 @@ import { FormBuilder, FormGroup, Validators, FormArray } from '@angular/forms';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { Producto } from 'src/app/modules/shop/models/producto.model';
 import { SucursalesService } from 'src/app/modules/admin/services/sucursales.service';
-import { Storage, ref, uploadBytes, getDownloadURL } from '@angular/fire/storage';
+import { Storage } from '@angular/fire/storage';
+import { SubirFotoService } from 'src/app/shared/services/subir-foto.service';
 import { Auth } from '@angular/fire/auth';
 import { ProductosService } from 'src/app/modules/shop/services/productos.service'; 
 import { firstValueFrom } from 'rxjs';
@@ -11,6 +12,8 @@ import { take } from 'rxjs/operators';
 import Swal from 'sweetalert2';
 import { nombreColor } from 'src/app/shared/utils/colores';
 import { fotosDe } from 'src/app/shared/utils/fotos';
+import { normalizarStock } from 'src/app/modules/admin/services/articulos-orden.service';
+import { FAMILIAS_COLOR, FamiliaColor, muestraFamilia } from 'src/app/shared/utils/familias-color';
 
 
 @Component({
@@ -32,6 +35,29 @@ export class EdicionProductoComponent {
   /** Fotos del producto (varias; la primera es la principal). Se suben al elegirlas. */
   fotosProducto: string[] = [];
 
+  // 🎨 Color a elección (familias de color, stock total único)
+  readonly familiasColorTodas: FamiliaColor[] = FAMILIAS_COLOR;
+  readonly muestraFamilia = muestraFamilia;
+  familiasColor: string[] = [];
+
+  // 📝 Pedir observaciones al cliente en la tienda (ej. número de funda)
+  pideObservaciones = false;
+
+  /** Solo productos sin variantes (con variantes, cada color ya tiene su código y su stock) */
+  get puedeUsarFamilias(): boolean {
+    return !this.tieneVariantes && !(this.variantesArray?.length);
+  }
+
+  familiaActiva(id: string): boolean {
+    return this.familiasColor.includes(id);
+  }
+
+  alternarFamilia(id: string) {
+    this.familiasColor = this.familiaActiva(id)
+      ? this.familiasColor.filter(f => f !== id)
+      : FAMILIAS_COLOR.map(f => f.id).filter(f => f === id || this.familiasColor.includes(f));
+  }
+
   constructor(
     private storage: Storage ,
     private fb: FormBuilder,
@@ -39,7 +65,8 @@ export class EdicionProductoComponent {
     @Inject(MAT_DIALOG_DATA) public producto: Producto,
     private sucursalesService: SucursalesService,
     private productosService: ProductosService,
-      private auth: Auth   // 👈 AGREGAR
+      private auth: Auth,   // 👈 AGREGAR
+    private subirFoto: SubirFotoService
 
   ) {}
 
@@ -79,7 +106,8 @@ export class EdicionProductoComponent {
           stockMayorista: [Number(variante.stockMayorista || 0)],
           stockSucursales: this.fb.array(
             this.sucursales.map(s => {
-              const stockExistente = variante.stockSucursales?.find((ss: any) => ss.sucursalId === s.id);
+              // stockSucursales puede venir como mapa (estructura vieja) o como array
+              const stockExistente = normalizarStock(variante.stockSucursales).find(ss => ss.sucursalId === s.id);
               return this.fb.group({
                 sucursalId: [s.id],
                 cantidad: [Number(stockExistente?.cantidad || 0)]
@@ -115,6 +143,22 @@ export class EdicionProductoComponent {
     return sucursales + (Number(this.formProducto?.get('stockMayorista')?.value) || 0);
   }
 
+  /** Producto con variantes: el stock se carga por variante (tabla de abajo), no arriba */
+  get tieneVariantes(): boolean {
+    return !!(this.producto as any)?.productoPadre;
+  }
+
+  /** Código de barras de esta variante (el de su fila en la tabla de Variantes; arriba solo se muestra) */
+  get codigoEstaVariante(): string {
+    const i = (this.variantesArray?.controls || []).findIndex(c => c.get('id')?.value === this.producto?.id);
+    return i >= 0 ? (this.variantesArray.at(i).get('codigoBarras')?.value || '') : (this.formProducto?.get('codigoBarras')?.value || '');
+  }
+
+  /** Suma del stock de todas las variantes */
+  get totalStockVariantes(): number {
+    return (this.variantesArray?.controls || []).reduce((a, _, i) => a + this.totalVariante(i), 0);
+  }
+
   totalVariante(i: number): number {
     const v: any = this.variantesArray.at(i)?.getRawValue() || {};
     return (v.stockSucursales || []).reduce((a: number, s: any) => a + (Number(s.cantidad) || 0), 0)
@@ -136,6 +180,16 @@ export class EdicionProductoComponent {
     this.formProducto?.get('imagen')?.setValue(this.fotosProducto[0] || '');
   }
 
+  /** ¿Las variantes de este producto se distinguen por modelo? (ej. fundas: "16 Pro", "15"…) */
+  get usaModelo(): boolean {
+    if (this.modeloVisto) return true;   // una vez que aparece la columna, no se esconde mientras se escribe
+    const tipo = String((this.producto as any)?.tipoVariantes || '');
+    this.modeloVisto = tipo.includes('modelo') ||
+      (this.variantesArray?.controls || []).some(c => String(c.get('modelo')?.value || '').trim());
+    return this.modeloVisto;
+  }
+  private modeloVisto = false;
+
   /** No se puede guardar mientras falte cargar algo */
   get puedeGuardar(): boolean {
     return !!this.formProducto && !this.cargandoVariantes && !this.errorVariantes && !this.subiendoImagen;
@@ -143,6 +197,8 @@ export class EdicionProductoComponent {
 
 private crearFormulario(): void {
   this.fotosProducto = fotosDe(this.producto as any);
+  this.familiasColor = Array.isArray((this.producto as any).familiasColor) ? [...(this.producto as any).familiasColor] : [];
+  this.pideObservaciones = (this.producto as any).pideObservaciones === true;
   this.formProducto = this.fb.group({
     codigoBarras: [this.producto.codigoBarras, Validators.required],
     descripcion: [this.producto.descripcion, Validators.required],
@@ -172,7 +228,7 @@ private crearFormulario(): void {
     stockSucursales: this.fb.array(
       this.sucursales.map(s => this.fb.group({
         sucursalId: [s.id],
-        cantidad: [this.producto.stockSucursales?.find(ss => ss.sucursalId === s.id)?.cantidad || 0, [Validators.min(0)]]
+        cantidad: [normalizarStock(this.producto.stockSucursales).find(ss => ss.sucursalId === s.id)?.cantidad || 0, [Validators.min(0)]]
       }))
     ),
 
@@ -188,7 +244,7 @@ private crearFormulario(): void {
           stockSucursales: this.fb.array(
             this.sucursales.map(s => this.fb.group({
               sucursalId: [s.id],
-              cantidad: [v.stockSucursales?.find(ss => ss.sucursalId === s.id)?.cantidad || 0]
+              cantidad: [normalizarStock(v.stockSucursales).find(ss => ss.sucursalId === s.id)?.cantidad || 0]
             }))
           )
         })
@@ -270,10 +326,42 @@ agregarVariante(): void {
 
     if (this.formProducto.invalid) {
       this.formProducto.markAllAsTouched();
+      // Antes no avisaba nada: el botón parecía no andar. Ahora decimos qué falta.
+      const etiquetas: Record<string, string> = {
+        codigoBarras: 'Código de barras', descripcion: 'Descripción', rubro: 'Rubro', subrubro: 'Subrubro',
+        marca: 'Marca', precioCosto: 'Precio de costo', precioSinImpuestos: 'Precio sin impuestos',
+        precioMinorista: 'Precio minorista', precioMayorista: 'Precio mayorista', precioOferta: 'Precio de oferta',
+        stockMinimo: 'Stock mínimo'
+      };
+      const faltan = Object.keys(this.formProducto.controls)
+        .filter(k => this.formProducto.get(k)?.invalid)
+        .map(k => etiquetas[k] || (k === 'stockSucursales' || k === 'variantes' ? 'Stock (no puede ser negativo)' : k));
+      Swal.fire('Faltan datos', `Revisá: <strong>${[...new Set(faltan)].join(', ')}</strong>.`, 'warning');
       return;
     }
 
     const valores = this.formProducto.getRawValue();
+
+    // Si las variantes van por modelo, todas tienen que tenerlo (si no, en la tienda no se puede elegir)
+    if (this.usaModelo) {
+      const sinModelo = (valores.variantes || []).findIndex((v: any) => !String(v.modelo || '').trim());
+      if (sinModelo >= 0) {
+        Swal.fire('Falta el modelo', `Completá el modelo de la variante ${sinModelo + 1} (ej: 16 Pro).`, 'warning');
+        return;
+      }
+    }
+    // Con variantes, el stock de ESTA variante es el de su fila en la tabla de Variantes
+    // (antes había dos lugares para cargarlo y al guardar ganaba la tabla: lo de arriba se perdía)
+    if (this.tieneVariantes) {
+      const fila = (valores.variantes || []).find((v: any) => v.id && v.id === this.producto.id);
+      if (fila) {
+        valores.stockSucursales = fila.stockSucursales || [];
+        valores.stockMayorista = Number(fila.stockMayorista) || 0;
+        // El código de barras también: arriba solo se muestra, el que vale es el de la fila
+        if (String(fila.codigoBarras || '').trim()) valores.codigoBarras = String(fila.codigoBarras).trim();
+      }
+    }
+
     const fotos = [...this.fotosProducto];
     const principal = fotos[0] || '';
     const principalAnterior = this.producto.imagen || '';
@@ -299,7 +387,7 @@ agregarVariante(): void {
         // tendrá id = null y quedará como undefined.
         id: v.id || undefined,
 
-        modelo: v.modelo || null,
+        modelo: String(v.modelo || '').replace(/\s+/g, ' ').trim() || null,
         color: v.color || '#000000',
         codigoBarras: v.codigoBarras || '',
         // Si la variante usaba la foto principal de siempre, pasa a usar la nueva
@@ -315,6 +403,10 @@ agregarVariante(): void {
     };
 
     
+
+    // 🎨 Color a elección: solo en productos sin variantes
+    (productoActualizado as any).familiasColor = this.puedeUsarFamilias ? [...this.familiasColor] : [];
+    (productoActualizado as any).pideObservaciones = this.puedeUsarFamilias && this.pideObservaciones;
 
     // Solo estas variantes se eliminan (las demás que existan en Firestore se mantienen)
     (productoActualizado as any).variantesEliminadas = [...this.variantesEliminadas];
@@ -344,11 +436,7 @@ agregarVariante(): void {
 
     this.subiendoImagen = true;
     try {
-      const nombreArchivo = `productos/${Date.now()}_${file.name}`;
-      const storageRef = ref(this.storage, nombreArchivo);
-
-      await uploadBytes(storageRef, file);
-      const url = await getDownloadURL(storageRef);
+      const url = await this.subirFoto.subir(file, 'productos');   // achicada (grande + miniatura)
 
       this.formProducto.get('imagen')?.setValue(url);
 

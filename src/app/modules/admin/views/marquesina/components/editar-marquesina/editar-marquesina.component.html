@@ -33,12 +33,12 @@
   <!-- Botones dentro del flujo -->
    <mat-dialog-actions align="center">
   <div class="botones">
-    <button mat-raised-button class="btn-cancelar" type="submit" [disabled]="formMarquesina.invalid"
+    <button mat-raised-button class="btn-cancelar" type="button" [disabled]="formMarquesina.invalid || guardando"
       (click)="onSubmit()">
-      Guardar
+      {{ guardando ? 'Guardando…' : 'Guardar' }}
     </button>
-    <button mat-dialog-close mat-raised-button class="btn-cancelar">
+    <button mat-dialog-close mat-raised-button class="btn-cancelar" type="button" [disabled]="guardando">
       Cancelar
     </button>
   </div>
-</mat-dialog-actions>
+</mat-dialog-actions>

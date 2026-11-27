@@ -3,6 +3,7 @@ import { BehaviorSubject, firstValueFrom, Observable } from 'rxjs';
 import { Cliente } from 'src/app/modules/auth/models/cliente.model';
 import { ClientesService } from './clientes.service';
 import { CarritoService } from './carrito.service';
+import { textoFamilia } from '../utils/familias-color';
 import { doc, Firestore, getDoc } from '@angular/fire/firestore';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { Producto } from 'src/app/modules/shop/models/producto.model';
@@ -228,7 +229,8 @@ async getProductoById(id: string) {
 
       const calcularMinorista = () => {
 
-        if (!p.stockSucursales) return 0;
+        // La card de la tienda manda el producto agrupado: puede traer solo el total ya calculado
+        if (!p.stockSucursales) return Math.max(0, Number(p.stockTotal) || 0);
 
         if (
           typeof p.stockSucursales === 'object' &&
@@ -325,14 +327,16 @@ async getProductoById(id: string) {
           // 🚨 CONTROL DE STOCK
           // ============================================================
 
-          if (cantidadFinal > stockDisponible) {
+          const enCarritoProducto = this.enCarritoParaStock(carrito, producto, index);
+
+          if (enCarritoProducto + cantidad > stockDisponible) {
 
             reject({
               tipo: 'STOCK_INSUFICIENTE',
               stockDisponible,
-              cantidadEnCarrito,
+              cantidadEnCarrito: enCarritoProducto,
               cantidadSolicitada: cantidad,
-              cantidadFinal
+              cantidadFinal: enCarritoProducto + cantidad
             });
 
             return;
@@ -377,7 +381,7 @@ async getProductoById(id: string) {
                 producto.imagen,
 
               nombre:
-                producto.descripcion,
+                this.nombreCarrito(producto),
 
               cantidad,
 
@@ -403,7 +407,15 @@ async getProductoById(id: string) {
                 (producto as any).color || null,
 
               modelo:
-                (producto as any).modelo || null
+                (producto as any).modelo || null,
+
+              // 🎨 Color a elección
+              familiaColor:
+                (producto as any).familiaColor || null,
+
+              // 📝 Observaciones del cliente
+              observaciones:
+                (producto as any).observaciones || null
             });
           }
 
@@ -483,14 +495,16 @@ async getProductoById(id: string) {
         // 🚨 CONTROL DE STOCK
         // ============================================================
 
-        if (cantidadFinal > stockDisponible) {
+        const enCarritoProducto = this.enCarritoParaStock(clienteEncontrado.carrito, producto, index);
+
+        if (enCarritoProducto + cantidad > stockDisponible) {
 
           reject({
             tipo: 'STOCK_INSUFICIENTE',
             stockDisponible,
-            cantidadEnCarrito,
+            cantidadEnCarrito: enCarritoProducto,
             cantidadSolicitada: cantidad,
-            cantidadFinal
+            cantidadFinal: enCarritoProducto + cantidad
           });
 
           return;
@@ -535,7 +549,7 @@ async getProductoById(id: string) {
               producto.imagen,
 
             nombre:
-              producto.descripcion,
+              this.nombreCarrito(producto),
 
             cantidad,
 
@@ -561,7 +575,15 @@ async getProductoById(id: string) {
               (producto as any).color || null,
 
             modelo:
-              (producto as any).modelo || null
+              (producto as any).modelo || null,
+
+            // 🎨 Color a elección
+            familiaColor:
+              (producto as any).familiaColor || null,
+
+            // 📝 Observaciones del cliente
+            observaciones:
+              (producto as any).observaciones || null
           });
         }
 
@@ -656,8 +678,33 @@ async getProductoById(id: string) {
     return `${dia}/${mes}/${anio} ${horas}:${minutos}`;
   }
 
+  /** Nombre del renglón: con color a elección suma la familia (ej. "Silicon Case 15 · Verde (tono surtido)") */
+  private nombreCarrito(producto: any): string {
+    const fam = textoFamilia(producto?.familiaColor);
+    const obs = String(producto?.observaciones || '').trim();
+    return [producto.descripcion, fam, obs ? `Obs.: ${obs} (color a confirmar)` : '']
+      .filter(Boolean).join(' · ');
+  }
+
   private generarUidCarrito(producto: any): string {
-    return `${producto.id}-${producto.modelo ?? ''}-${producto.color ?? ''}`;
+    const base = `${producto.id}-${producto.modelo ?? ''}-${producto.color ?? ''}`;
+    // 🎨 Color a elección: un renglón por familia (el stock es el total del producto)
+    const conFamilia = producto.familiaColor ? `${base}-fam:${producto.familiaColor}` : base;
+    // 📝 Distintas observaciones = distinto renglón
+    return producto.observaciones ? `${conFamilia}-obs:${String(producto.observaciones).trim().toLowerCase()}` : conFamilia;
+  }
+
+  /**
+   * 🎨 Color a elección: lo que ya hay en el carrito de ESTE producto sumando todas las familias
+   * (el stock es uno solo). Para los demás productos, lo del mismo renglón.
+   */
+  private enCarritoParaStock(carrito: any[], producto: any, index: number): number {
+    if (!producto?.familiaColor && !producto?.observaciones) {
+      return index > -1 ? Number(carrito[index]?.cantidad) || 0 : 0;
+    }
+    return (carrito || [])
+      .filter(i => i?.id === producto.id && !i?.equipoId)
+      .reduce((a, i) => a + (Number(i?.cantidad) || 0), 0);
   }
 
 }

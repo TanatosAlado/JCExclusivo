@@ -4,7 +4,7 @@ import { Subscription } from 'rxjs';
 import { AuthService } from 'src/app/modules/auth/services/auth.service';
 import { CompraHistorial, TEXTO_ESTADO, TipoCompra } from 'src/app/shared/utils/historial-cliente';
 import { EstadoCuentaCliente, MIN_LARGO_CLAVE, MiCuentaError, MiCuentaService, MovimientoCliente } from '../../services/mi-cuenta.service';
-import { ReparacionCliente, separarReparaciones } from 'src/app/shared/utils/reparaciones-cliente';
+import { ReparacionCliente, separarReparaciones, textoPlazoGarantia } from 'src/app/shared/utils/reparaciones-cliente';
 import { CreditoCliente, CuotaCliente, RECARGO_DIARIO_CLIENTE, resumenCreditosCliente } from 'src/app/shared/utils/creditos-cliente';
 import { errorDatosSolicitud, estadoSolicitud, formatearCuit, puedePedirMayorista } from 'src/app/shared/utils/solicitud-mayorista';
 
@@ -160,6 +160,11 @@ export class MiCuentaComponent implements OnInit, OnDestroy {
     } finally {
       this.cargandoReparaciones = false;
     }
+  }
+
+  /** 🛡 "90 días", "1 año" */
+  plazoGarantia(dias: number | null): string {
+    return textoPlazoGarantia(dias);
   }
 
   get reparacionesEnCurso(): ReparacionCliente[] {

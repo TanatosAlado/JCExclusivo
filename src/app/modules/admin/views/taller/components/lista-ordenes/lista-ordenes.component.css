@@ -240,3 +240,144 @@ color:var(--color-primario)
 }
 
 a.terminar i { color: #1e8e4a; }
+
+/* =====================================================
+   🔘 Acciones de cada orden (botones con color según la acción)
+   ===================================================== */
+.celda-acciones { white-space: nowrap; }
+
+.acciones-orden {
+  display: inline-grid;
+  grid-auto-flow: column;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+}
+
+.accion {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  text-decoration: none;
+  font-size: 15px;
+  color: var(--color-primario, #204977);
+  background: #eef2f8;
+  border: 1px solid transparent;
+  transition: transform .12s, box-shadow .12s, border-color .12s;
+  user-select: none;
+}
+.accion:hover {
+  transform: translateY(-1px);
+  border-color: currentColor;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .12);
+}
+.accion:active { transform: none; }
+.accion .etq { display: none; }
+
+.accion.terminar  { color: #1e8e4a; background: #e7f5ec; }
+.accion.finalizar { color: #0f766e; background: #e0f4f1; }
+.accion.articulos { color: #475569; background: #eef1f5; }
+.accion.pendiente { color: #9a6700; background: #fff4d6; }
+.accion.eliminar  { color: #c62828; background: #fdecec; }
+
+.accion.articulos .contador { top: -6px; right: -6px; background: var(--color-primario, #204977); }
+
+/* Tablets (iPad): los botones en 2 filas de 3 → la tabla entra sin scroll */
+@media (max-width: 1199px) {
+  .acciones-orden {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(3, 36px);
+  }
+  td.mat-mdc-cell, th.mat-mdc-header-cell { padding-left: 6px; padding-right: 6px; }
+  .tabla-container { padding: 12px; }
+  .tabs-container { padding: 10px 0; }
+  .tab-content { padding: 10px 0; }
+}
+
+/* =====================================================
+   📱 Celular: cada orden es una tarjeta (sin scroll horizontal)
+   ===================================================== */
+@media (max-width: 768px) {
+  .tabla-container { padding: 10px; margin: 10px auto; }
+  .tabs-container { padding: 8px 0; }
+  .tab-content { padding: 8px 0; }
+  .tabs { justify-content: flex-start; overflow-x: auto; }
+  .tab { white-space: nowrap; font-size: 14px; padding: 8px 10px; }
+
+  .tabla-scroll { overflow: visible; }
+  .tabla-scroll table {
+    display: block;
+    min-width: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+  }
+  .tabla-scroll tbody { display: block; }
+  .tabla-scroll tr.mat-mdc-header-row { display: none; }
+
+  .tabla-scroll tr.mat-mdc-row {
+    display: block;
+    height: auto;
+    background: #fff !important;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+    margin-bottom: 12px;
+    padding: 4px 12px 10px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .06);
+  }
+
+  .tabla-scroll td.mat-mdc-cell {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 7px 0;
+    min-height: 0;
+    border-bottom: 1px dashed #eceef2;
+    text-align: right !important;
+    font-size: 14px;
+  }
+  .tabla-scroll td.mat-mdc-cell::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    text-align: left;
+    font-size: .78rem;
+    font-weight: 600;
+    color: #6b7280;
+    text-transform: uppercase;
+    letter-spacing: .02em;
+    padding-top: 2px;
+  }
+
+  .tabla-scroll td.mat-mdc-cell .valor { text-align: right; }
+  .tabla-scroll td.celda-acciones { display: block; border-bottom: 0; padding-top: 10px; }
+  .tabla-scroll td.celda-acciones::before { display: none; }
+
+  .acciones-orden {
+    display: grid;
+    grid-auto-flow: row;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .accion {
+    width: auto;
+    height: auto;
+    flex-direction: column;
+    padding: 8px 4px;
+    font-size: 16px;
+  }
+  .accion .etq { display: block; font-size: .72rem; font-weight: 600; }
+}
+
+/* 🔁 Reingresos: arriba de todo y bien marcados */
+.badge-reingreso {
+  display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 999px;
+  background: #c62828; color: #fff; font-size: 0.7rem; font-weight: 700; letter-spacing: .03em; white-space: nowrap;
+}
+tr.fila-reingreso td { background: #fff3f3; }
+tr.fila-reingreso td:first-child { box-shadow: inset 4px 0 0 #c62828; }

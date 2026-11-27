@@ -42,6 +42,7 @@ export class CardCategoriasComponent implements OnInit, OnDestroy {
         'assets/imagenes/categorías/may_02.jpg',
         'assets/imagenes/categorías/may_03.jpg',
         'assets/imagenes/categorías/may_04.jpg',
+        'assets/imagenes/categorías/servicio.jpg',   // 🔧 Servicio técnico (va a /servicio-tecnico)
         'assets/imagenes/categorías/mas.jpg'
       ];
     } else {
@@ -52,12 +53,19 @@ export class CardCategoriasComponent implements OnInit, OnDestroy {
         'assets/imagenes/categorías/min_03.jpg',
         'assets/imagenes/categorías/min_04.jpg',
         'assets/imagenes/categorías/min_05.jpg',
+        'assets/imagenes/categorías/servicio.jpg',   // 🔧 Servicio técnico (va a /servicio-tecnico)
         'assets/imagenes/categorías/mas.jpg'
       ];
     }
   }
 
   seleccionarCategoria(imagen: string) {
+
+    // 🔧 Servicio técnico: no es un rubro, es su propia página
+    if (imagen.includes('servicio.jpg')) {
+      this.router.navigate(['/servicio-tecnico']);
+      return;
+    }
 
     let rubro = '';
 

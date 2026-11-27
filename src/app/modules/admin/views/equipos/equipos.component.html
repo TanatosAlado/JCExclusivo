@@ -230,6 +230,7 @@
         <mat-button-toggle-group [(ngModel)]="filtroEstado" aria-label="Estado" class="toggle-estado">
           <mat-button-toggle value="disponible">Disponibles</mat-button-toggle>
           <mat-button-toggle value="preparacion">En preparación<ng-container *ngIf="cantidadEnPreparacion"> ({{ cantidadEnPreparacion }})</ng-container></mat-button-toggle>
+          <mat-button-toggle value="reservado">Reservados<ng-container *ngIf="cantidadReservados"> ({{ cantidadReservados }})</ng-container></mat-button-toggle>
           <mat-button-toggle value="vendido">Vendidos</mat-button-toggle>
           <mat-button-toggle value="todos">Todos</mat-button-toggle>
         </mat-button-toggle-group>
@@ -263,6 +264,7 @@
             <span *ngIf="fotosDe(e).length > 1" class="cantidad-fotos" [title]="fotosDe(e).length + ' fotos'">📷 {{ fotosDe(e).length }}</span>
             <span *ngIf="e.estado === 'vendido'" class="sello">VENDIDO</span>
             <span *ngIf="e.estado === 'preparacion'" class="sello sello-preparacion">EN PREPARACIÓN</span>
+            <span *ngIf="e.estado === 'reservado'" class="sello sello-reservado">RESERVADO</span>
           </div>
           <div class="equipo-cuerpo">
             <div class="equipo-modelo" [title]="e.modelo">{{ e.modelo }}</div>
@@ -279,6 +281,9 @@
               Vendido el {{ e.venta.fecha | date:'dd/MM/yyyy' }}
               <span *ngIf="e.venta.nroTicket"> · Ticket {{ e.venta.nroTicket.toString().padStart(8, '0') }}</span>
               <span *ngIf="e.venta.cliente?.nombre"> · {{ e.venta.cliente.nombre }}</span>
+            </div>
+            <div class="canje-info" *ngIf="e.estado === 'reservado' && e.reserva">
+              💚 Señado · Seña Nº {{ e.reserva.numero.toString().padStart(6, '0') }} · {{ e.reserva.cliente }} · {{ e.reserva.fecha | date:'dd/MM/yyyy' }}
             </div>
             <div class="canje-info" *ngIf="e.canje">
               📲 Plan canje · tomado en {{ montoCanje(e) }}<span *ngIf="e.canje.cliente?.nombre"> · {{ e.canje.cliente.nombre }}</span>

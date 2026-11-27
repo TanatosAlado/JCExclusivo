@@ -6,8 +6,8 @@ import {
 } from '../../services/cotizador-reparaciones.service';
 import {
   CotizacionReparacion, ModeloReparacion, PlantillaReparaciones, RepuestoVinculado, TipoPrecioReparacion,
-  MAX_REPUESTOS_POR_RUBRO, MAX_RUBROS_REPARACION, idReparacion, modeloReparacionVacio, nombreProducto, precioRepuesto,
-  productosDelModelo, repuestosDe, stockRepuesto, textoPesos, textoReparaciones, validarModeloReparacion, validarPlantilla
+  MAX_REPUESTOS_POR_RUBRO, MAX_RUBROS_REPARACION, RECARGO_INICIAL, claveOpcion, idReparacion, modeloReparacionVacio, nombreProducto,
+  precioOpcion, productosDelModelo, recargoDe, repuestosDe, stockRepuesto, textoPesos, textoReparaciones, validarModeloReparacion, validarPlantilla
 } from 'src/app/shared/utils/cotizador-reparaciones';
 import { normalizarTexto as normalizar } from 'src/app/shared/utils/busqueda';
 import { InfoEmpresaService } from 'src/app/shared/services/info-empresa.service';
@@ -15,7 +15,10 @@ import { InfoEmpresaService } from 'src/app/shared/services/info-empresa.service
 /**
  * 🔧 Gestiones → Cotizador de reparaciones.
  *  - Plantilla: rubros (Pantalla, Batería…), iguales para todos los modelos.
- *  - Modelos: por rubro, los repuestos de nuestro stock que le sirven (precio y stock salen del producto).
+ *  - Modelos: por rubro, las opciones: repuestos de nuestro stock (precio y stock salen del producto) con su mano de obra,
+ *    o servicios sin producto (solo mano de obra, o costo en USD a mano).
+ *  - Precio minorista = (precio mayorista del repuesto × dólar de Empresa + mano de obra) × (1 + recargo %).
+ *  - Carga rápida: la misma mano de obra a varios modelos. Importar: desde el Excel de precios.
  */
 @Component({
   selector: 'app-cotizador-reparaciones',
@@ -63,12 +66,28 @@ export class CotizadorReparacionesComponent implements OnInit {
 
   importando = false;
 
+  // ⚡ Carga rápida de mano de obra (varios modelos a la vez)
+  cargaRapida: { rubroId: string; filtro: string; manoObra: number | null; modelos: { [id: string]: boolean } } | null = null;
+  aplicandoCargaRapida = false;
+
+  // 📥 Importar desde el Excel
+  importandoExcel = false;
+
+  /** "Probar" como lo ve el cliente en la web (sin desglose, sin stock, sin descuento) */
+  comoCliente = false;
+
   readonly textoPesos = textoPesos;
   readonly textoReparaciones = textoReparaciones;
   readonly nombreProducto = nombreProducto;
   readonly stockRepuesto = stockRepuesto;
   readonly maxRubros = MAX_RUBROS_REPARACION;
   readonly maxRepuestos = MAX_REPUESTOS_POR_RUBRO;
+  readonly recargoInicial = RECARGO_INICIAL;
+
+  /** % de recargo del precio minorista */
+  get recargo(): number {
+    return recargoDe(this.plantilla);
+  }
 
   constructor(private cotizador: CotizadorReparacionesService, private infoEmpresa: InfoEmpresaService) { }
 
@@ -124,16 +143,29 @@ export class CotizadorReparacionesComponent implements OnInit {
   }
 
   /** Rubros del modelo con sus repuestos (para la tarjeta) */
-  rubrosDe(m: ModeloReparacion): { nombre: string; repuestos: { texto: string; precio: number; stock: number; existe: boolean }[] }[] {
+  rubrosDe(m: ModeloReparacion): { nombre: string; repuestos: { texto: string; precio: number; stock: number; existe: boolean; servicio: boolean; sinMano: boolean }[] }[] {
     return (this.plantilla?.rubros || [])
       .map(r => ({
         nombre: r.nombre,
         repuestos: repuestosDe(m, r.id).map(v => {
-          const p = this.stockPorId[v.productoId];
-          return { texto: v.etiqueta || nombreProducto(p), precio: precioRepuesto(p, this.tipoPrecio, this.dolar), stock: stockRepuesto(p), existe: !!p };
+          const p = v.productoId ? this.stockPorId[v.productoId] : null;
+          const servicio = !v.productoId;
+          return {
+            texto: v.etiqueta || (servicio ? 'Servicio' : nombreProducto(p)),
+            precio: precioOpcion(v, p, 'minorista', this.dolar, this.recargo)?.precio || 0,
+            stock: servicio ? 1 : stockRepuesto(p),
+            existe: servicio || !!p,
+            servicio,
+            sinMano: !(Number(v.manoObra) > 0)
+          };
         })
       }))
       .filter(r => r.repuestos.length > 0);
+  }
+
+  /** Opciones de un modelo con producto pero sin mano de obra cargada */
+  sinManoObra(m: ModeloReparacion): number {
+    return Object.values(m.repuestos || {}).reduce((a, l: any) => a + (Array.isArray(l) ? l.filter((v: any) => !(Number(v?.manoObra) > 0)).length : 0), 0);
   }
 
   // =====================================================
@@ -145,6 +177,9 @@ export class CotizadorReparacionesComponent implements OnInit {
     this.editando = null;
     this.probando = false;
     this.editandoPlantilla = JSON.parse(JSON.stringify(this.plantilla || { rubros: [] }));
+    if (this.editandoPlantilla && (this.editandoPlantilla.recargo === undefined || this.editandoPlantilla.recargo === null)) {
+      this.editandoPlantilla.recargo = RECARGO_INICIAL;
+    }
     this.errorPlantilla = '';
   }
 
@@ -204,7 +239,7 @@ export class CotizadorReparacionesComponent implements OnInit {
 
   private prepararRepuestos(m: ModeloReparacion) {
     const r: { [rubroId: string]: RepuestoVinculado[] } = {};
-    for (const rubro of this.plantilla?.rubros || []) r[rubro.id] = repuestosDe(m, rubro.id).map(x => ({ ...x }));
+    for (const rubro of this.plantilla?.rubros || []) r[rubro.id] = repuestosDe(m, rubro.id).map((x, i) => ({ ...x, id: claveOpcion(x, i) }));
     this.repuestos = r;
     this.buscarRepuesto = {};
   }
@@ -227,9 +262,44 @@ export class CotizadorReparacionesComponent implements OnInit {
   vincular(rubroId: string, p: any) {
     const l = this.repuestos[rubroId] || (this.repuestos[rubroId] = []);
     if (l.length >= MAX_REPUESTOS_POR_RUBRO || l.some(x => x.productoId === p.id)) return;
-    l.push({ productoId: p.id, etiqueta: '' });
+    l.push({ id: l.some(x => x.id === p.id) ? idReparacion('o') : p.id, productoId: p.id, etiqueta: '', manoObra: null });
     this.buscarRepuesto[rubroId] = '';
     this.errorEdicion = '';
+  }
+
+  /** Servicio sin producto del stock (ej. "Problema en placa": solo mano de obra; "Sistema": costo en USD a mano) */
+  agregarServicio(rubroId: string, nombre = '') {
+    const l = this.repuestos[rubroId] || (this.repuestos[rubroId] = []);
+    if (l.length >= MAX_REPUESTOS_POR_RUBRO) return;
+    l.push({ id: idReparacion('o'), productoId: null, etiqueta: nombre, manoObra: null, costoUsd: null });
+    this.errorEdicion = '';
+  }
+
+  /** Copia una opción (ej. de "OLED con mensaje" sale "OLED sin mensaje": mismo módulo, otra mano de obra) */
+  duplicarOpcion(rubroId: string, i: number) {
+    const l = this.repuestos[rubroId];
+    if (!l || l.length >= MAX_REPUESTOS_POR_RUBRO) return;
+    const o = l[i];
+    l.splice(i + 1, 0, { ...o, id: idReparacion('o'), etiqueta: (o.etiqueta ? o.etiqueta + ' ' : '') + '(copia)' });
+  }
+
+  /** Precio final minorista / mayorista de una opción mientras se edita */
+  precioOpcionEdicion(v: RepuestoVinculado, tipo: TipoPrecioReparacion): number | null {
+    const p = v.productoId ? this.stockPorId[v.productoId] : null;
+    return precioOpcion(v, p, tipo, this.dolar, this.recargo)?.precio ?? null;
+  }
+
+  /** "repuesto $ X + mano de obra $ Y + recargo $ Z" mientras se edita */
+  desgloseEdicion(v: RepuestoVinculado): string {
+    const p = v.productoId ? this.stockPorId[v.productoId] : null;
+    const c = precioOpcion(v, p, 'minorista', this.dolar, this.recargo);
+    if (!c) return '';
+    return [c.costo ? `repuesto ${textoPesos(c.costo)}` : '', c.manoObra ? `mano de obra ${textoPesos(c.manoObra)}` : '',
+      c.recargo ? `recargo ${textoPesos(c.recargo)}` : ''].filter(Boolean).join(' + ');
+  }
+
+  trackOpcion(i: number, v: RepuestoVinculado) {
+    return v.id || v.productoId || i;
   }
 
   desvincular(rubroId: string, i: number) {
@@ -244,8 +314,12 @@ export class CotizadorReparacionesComponent implements OnInit {
     [l[i], l[j]] = [l[j], l[i]];
   }
 
-  precioDe(productoId: string, tipo: TipoPrecioReparacion): number {
-    return precioRepuesto(this.stockPorId[productoId], tipo, this.dolar);
+  /** Precio de lista del producto en $ (para el buscador) */
+  precioDe(productoId: string | null | undefined, tipo: TipoPrecioReparacion): number {
+    const p = productoId ? this.stockPorId[productoId] : null;
+    const base = Number(tipo === 'mayorista' ? p?.precioMayorista : p?.precioMinorista) || 0;
+    if (!(base > 0)) return 0;
+    return p?.moneda === 'USD' ? (this.dolar > 0 ? Math.round(base * this.dolar) : 0) : base;
   }
 
   nuevo() {
@@ -272,6 +346,8 @@ export class CotizadorReparacionesComponent implements OnInit {
     this.editar(m);
     this.editando!.id = undefined;
     this.editando!.nombre = m.nombre + ' (copia)';
+    // Las opciones copiadas son nuevas
+    Object.values(this.repuestos).forEach(l => l.forEach(v => { if (!v.productoId || v.id !== v.productoId) v.id = idReparacion('o'); }));
   }
 
   cancelarEdicion() {
@@ -344,6 +420,108 @@ export class CotizadorReparacionesComponent implements OnInit {
   }
 
   // =====================================================
+  // ⚡ CARGA RÁPIDA DE MANO DE OBRA
+  // =====================================================
+
+  abrirCargaRapida() {
+    if (this.cargaRapida) { this.cargaRapida = null; return; }
+    this.editando = null;
+    this.editandoPlantilla = null;
+    this.probando = false;
+    this.cargaRapida = { rubroId: this.plantilla?.rubros[0]?.id || '', filtro: '', manoObra: null, modelos: {} };
+  }
+
+  /** Opciones del rubro en el modelo que coinciden con el filtro de etiqueta (vacío = todas) */
+  opcionesCargaRapida(m: ModeloReparacion): RepuestoVinculado[] {
+    const c = this.cargaRapida;
+    if (!c) return [];
+    const t = normalizar(c.filtro || '');
+    const palabras = t.split(' ').filter(Boolean);
+    return repuestosDe(m, c.rubroId).filter(v => {
+      if (!palabras.length) return true;
+      const texto = normalizar([v.etiqueta, v.productoId ? nombreProducto(this.stockPorId[v.productoId]) : ''].filter(Boolean).join(' '));
+      return palabras.every(w => texto.includes(w));
+    });
+  }
+
+  /** Modelos que tienen opciones para el rubro / filtro elegidos */
+  get modelosCargaRapida(): ModeloReparacion[] {
+    return this.cargaRapida ? this.modelos.filter(m => this.opcionesCargaRapida(m).length > 0) : [];
+  }
+
+  tildarTodosCargaRapida(valor: boolean) {
+    if (!this.cargaRapida) return;
+    const mapa: { [id: string]: boolean } = {};
+    if (valor) this.modelosCargaRapida.forEach(m => { if (m.id) mapa[m.id] = true; });
+    this.cargaRapida.modelos = mapa;
+  }
+
+  get cantidadCargaRapida(): { modelos: number; opciones: number } {
+    const lista = this.modelosCargaRapida.filter(m => m.id && this.cargaRapida?.modelos[m.id]);
+    return { modelos: lista.length, opciones: lista.reduce((a, m) => a + this.opcionesCargaRapida(m).length, 0) };
+  }
+
+  manoActual(m: ModeloReparacion): string {
+    const valores = [...new Set(this.opcionesCargaRapida(m).map(v => Number(v.manoObra) || 0))];
+    return valores.map(v => v ? textoPesos(v) : 'sin cargar').join(' / ');
+  }
+
+  async aplicarCargaRapida() {
+    const c = this.cargaRapida;
+    if (!c || !this.plantilla || this.aplicandoCargaRapida) return;
+    const mano = Number(c.manoObra);
+    if (c.manoObra === null || (c.manoObra as any) === '' || !isFinite(mano) || mano < 0) {
+      Swal.fire('Falta la mano de obra', 'Ingresá el monto en $ (sin el recargo).', 'info');
+      return;
+    }
+    const { modelos, opciones } = this.cantidadCargaRapida;
+    if (!modelos) { Swal.fire('Elegí los modelos', 'Tildá a qué modelos se les aplica.', 'info'); return; }
+    const rubro = this.plantilla.rubros.find(r => r.id === c.rubroId)?.nombre || '';
+    const ok = await Swal.fire({
+      title: '¿Aplicar la mano de obra?',
+      html: `${rubro}${c.filtro ? ` · "${this.esc(c.filtro)}"` : ''}: <strong>${textoPesos(mano)}</strong> en ${opciones} opción(es) de ${modelos} modelo(s).`,
+      icon: 'question', showCancelButton: true, confirmButtonText: 'Aplicar', cancelButtonText: 'Cancelar'
+    });
+    if (!ok.isConfirmed) return;
+    this.aplicandoCargaRapida = true;
+    try {
+      const cambiados = this.modelosCargaRapida.filter(m => m.id && c.modelos[m.id]).map(m => {
+        const elegidas = new Set(this.opcionesCargaRapida(m));   // los mismos objetos del modelo
+        const repuestos: { [rid: string]: RepuestoVinculado[] } = { ...(m.repuestos || {}) };
+        repuestos[c.rubroId] = repuestosDe(m, c.rubroId).map(v => elegidas.has(v) ? { ...v, manoObra: mano } : v);
+        return { ...m, repuestos };
+      });
+      await this.cotizador.guardarVarios(cambiados, this.plantilla,
+        `Cargó mano de obra ${textoPesos(mano)} en ${rubro}${c.filtro ? ` ("${c.filtro}")` : ''} del cotizador de reparaciones`);
+      this.cargaRapida = null;
+      await this.cargar();
+      Swal.fire({ title: 'Mano de obra cargada', icon: 'success', timer: 1400, showConfirmButton: false });
+    } catch (e: any) {
+      Swal.fire('No se pudo aplicar', e instanceof CotizadorReparacionesError ? e.message : (e?.message || ''), 'error');
+    } finally {
+      this.aplicandoCargaRapida = false;
+    }
+  }
+
+  /** Terminó la importación del Excel */
+  async alImportarExcel(guardado: boolean) {
+    this.importandoExcel = false;
+    if (guardado) await this.cargar();
+  }
+
+  abrirImportarExcel() {
+    this.editando = null;
+    this.editandoPlantilla = null;
+    this.probando = false;
+    this.cargaRapida = null;
+    this.importandoExcel = !this.importandoExcel;
+  }
+
+  private esc(t: any): string {
+    return String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as any)[c]);
+  }
+
+  // =====================================================
   // 🌐 WEB · PROBAR · HISTORIAL
   // =====================================================
 
@@ -357,7 +535,7 @@ export class CotizadorReparacionesComponent implements OnInit {
     const r = await Swal.fire({
       title: habilitar ? '¿Mostrar "Cotizá tu reparación" a los clientes?' : '¿Ocultar "Cotizá tu reparación"?',
       html: habilitar
-        ? `Aparece en el menú de la tienda y cualquiera puede cotizar con los <strong>${this.activos.length} modelo(s) activo(s)</strong>.<br><small>Ven los precios de los repuestos con stock (en pesos), con el aviso de que falta la mano de obra.</small>`
+        ? `Aparece en el menú de la tienda y cualquiera puede cotizar con los <strong>${this.activos.length} modelo(s) activo(s)</strong>.<br><small>Los minoristas ven el precio final (repuesto + mano de obra + ${this.recargo}%); los mayoristas, el del repuesto. Solo lo que tiene stock.</small>`
         : 'Los clientes dejan de verlo. Vos lo podés seguir viendo como vista previa.',
       icon: 'question', showCancelButton: true, confirmButtonText: habilitar ? 'Sí, mostrar' : 'Sí, ocultar', cancelButtonText: 'Cancelar'
     });
@@ -376,6 +554,8 @@ export class CotizadorReparacionesComponent implements OnInit {
   probar() {
     this.editando = null;
     this.editandoPlantilla = null;
+    this.cargaRapida = null;
+    this.importandoExcel = false;
     this.probando = !this.probando;
   }
 
@@ -384,8 +564,9 @@ export class CotizadorReparacionesComponent implements OnInit {
     await this.cotizador.registrar(r, 'gestiones');
     Swal.fire({
       title: textoPesos(r.total),
-      html: `${r.modelo} · precio ${r.tipoPrecio}<br><small>${r.items.map(i => `${i.rubro} (${i.etiqueta}): ${textoPesos(i.precio)}`).join('<br>')}` +
-        (r.descuento > 0 ? `<br>Descuento: −${textoPesos(r.descuento)}` : '') + '</small><br><small class="text-muted">Falta sumar la mano de obra.</small>',
+      html: `${this.esc(r.modelo)} · precio ${r.tipoPrecio}<br><small>${r.items.map(i => `${this.esc(i.rubro)} (${this.esc(i.etiqueta)}): ${textoPesos(i.precio)}`).join('<br>')}` +
+        (r.descuento > 0 ? `<br>Descuento: −${textoPesos(r.descuento)}` : '') + '</small><br><small class="text-muted">' +
+        (r.tipoPrecio === 'minorista' ? `Incluye repuesto, mano de obra y ${r.recargoPct ?? this.recargo}% de recargo.` : 'Falta sumar la mano de obra.') + '</small>',
       icon: 'info'
     });
     if (this.mostrarHistorial) this.verHistorial(true);

@@ -75,9 +75,35 @@ export interface CuotaCredito {
 }
 
 export interface DatosCanje {
-  monto: number;
+  monto: number;           // lo que se le toma por el equipo (valor completo)
   detalle: string;         // qué equipo entregó (modelo, IMEI…)
   equipoId?: string;       // si se dio de alta en Equipos (queda "En preparación")
+  /** 💵 Si se cargó en dólares: el importe en dólares y el dólar (de Empresa) con que se pasó a pesos. `monto` está en pesos. */
+  moneda?: 'ARS' | 'USD';
+  montoOriginal?: number;
+  cotizacion?: number;
+  /**
+   * El equipo vale MÁS que la compra: el canje cubre toda la venta y la diferencia se le paga al cliente.
+   * En efectivo sale de la caja (se resta del efectivo esperado); por transferencia, solo queda registrado.
+   */
+  diferencia?: DiferenciaCanje | null;
+}
+
+/**
+ * Cómo se le da al cliente la diferencia:
+ *  efectivo (sale de la caja) · transferencia · cuentacorriente (mayorista: queda a favor en su cuenta)
+ *  · notacredito (minorista: se le hace una nota de crédito para usar en otra compra)
+ */
+export type MedioDiferenciaCanje = 'efectivo' | 'transferencia' | 'cuentacorriente' | 'notacredito';
+
+export interface DiferenciaCanje {
+  monto: number;
+  medio: MedioDiferenciaCanje;
+}
+
+/** Diferencia a pagarle al cliente cuando el canje supera el total (0 si no lo supera) */
+export function diferenciaCanje(montoCanje: number, totalVenta: number): number {
+  return Math.max(0, r2(r2(montoCanje) - r2(totalVenta)));
 }
 
 export interface CalculoCredito {
@@ -132,12 +158,16 @@ export function planCuotas(saldo: number, cantidad: number, fechaCompra: Date): 
   return cuotas;
 }
 
-/** Monto y detalle del plan canje (null si no se usa) */
-export function validarCanje(usa: boolean, monto: any, detalle: any, totalVenta: number): { canje: DatosCanje | null; error: string | null } {
+/**
+ * Monto y detalle del plan canje (null si no se usa).
+ * permitirExceso: en una venta de contado el canje puede valer más que la compra (la diferencia se le paga al cliente).
+ * Con crédito de la casa tiene que ser menor (si no, no queda nada para financiar).
+ */
+export function validarCanje(usa: boolean, monto: any, detalle: any, totalVenta: number, permitirExceso = false): { canje: DatosCanje | null; error: string | null } {
   if (!usa) return { canje: null, error: null };
   const n = Number(monto);
   if (vacio(monto) || !isFinite(n) || n <= 0) return { canje: null, error: 'Ingresá el monto que se le toma por el equipo del plan canje.' };
-  if (r2(n) >= r2(totalVenta)) return { canje: null, error: 'El plan canje tiene que ser menor al total de la venta.' };
+  if (!permitirExceso && r2(n) >= r2(totalVenta)) return { canje: null, error: 'El plan canje tiene que ser menor al total de la venta.' };
   const d = String(detalle ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_DETALLE_CANJE);
   if (d.length < 3) return { canje: null, error: 'Anotá qué equipo entrega en el plan canje (modelo, IMEI…).' };
   return { canje: { monto: r2(n), detalle: d }, error: null };

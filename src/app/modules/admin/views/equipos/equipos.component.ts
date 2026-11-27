@@ -120,6 +120,10 @@ export class EquiposComponent implements OnInit, OnDestroy {
     return new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(Number(e.canje?.monto) || 0);
   }
 
+  get cantidadReservados(): number {
+    return this.equipos.filter(e => e.estado === 'reservado').length;
+  }
+
   get cantidadVendidos(): number {
     return this.equipos.filter(e => e.estado === 'vendido').length;
   }
@@ -423,7 +427,7 @@ export class EquiposComponent implements OnInit, OnDestroy {
       Moneda: e.moneda,
       'Precio minorista': e.precioMinorista,
       'Precio mayorista': e.precioMayorista,
-      Estado: e.estado === 'vendido' ? 'Vendido' : e.estado === 'preparacion' ? 'En preparación' : 'Disponible',
+      Estado: e.estado === 'vendido' ? 'Vendido' : e.estado === 'preparacion' ? 'En preparación' : e.estado === 'reservado' ? 'Reservado (señado)' : 'Disponible',
       'Plan canje: tomado en': e.canje ? Number(e.canje.monto) || 0 : '',
       'Plan canje: cliente': e.canje?.cliente?.nombre || '',
       'Fecha de alta': e.creado?.fecha ? new Date(e.creado.fecha).toLocaleDateString('es-AR') : ''

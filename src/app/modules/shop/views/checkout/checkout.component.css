@@ -16,7 +16,8 @@
   
   .derecha {
     width: 30%;
-    background-color: #f0f0f0; 
+    /* sin fondo propio: se ve el fondo de la tienda (las tarjetas del resumen ya son blancas) */
+    background-color: transparent;
     margin-right: 3%;
   }
   h3{
@@ -409,3 +410,39 @@ mat-hint.success {
 }
 .fin-transferencia .btn-outline-dark:hover { background: #212529; color: #fff; }
 .pago-transferencia .qr-datos p { margin: 0 0 6px; }
+
+/* 🛒 Carrito vacío */
+.checkout-vacio {
+  max-width: 460px;
+  margin: 60px auto;
+  padding: 36px 24px;
+  text-align: center;
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 8px 28px rgba(16, 24, 40, .08);
+}
+.checkout-vacio .icono { font-size: 2.6rem; }
+.checkout-vacio h2 { margin: 8px 0 6px; font-size: 1.35rem; }
+.checkout-vacio p { color: #6b7280; margin-bottom: 18px; }
+.btn-ver-productos {
+  display: inline-block;
+  padding: 10px 22px;
+  border-radius: 10px;
+  background: var(--color-primario, #204977);
+  color: #fff !important;
+  font-weight: 700;
+  text-decoration: none;
+}
+.btn-ver-productos:hover { filter: brightness(1.1); }
+
+/* 💳 Mercado Pago */
+.btn-mp {
+  background: #009ee3;
+  border-color: #009ee3;
+  color: #fff;
+  font-weight: 600;
+}
+.btn-mp:hover { background: #0087c2; color: #fff; }
+
+/* 💵 Efectivo / tarjeta al retirar */
+.pago-local { border-color: #d7eedf; background: #f4fbf6; }

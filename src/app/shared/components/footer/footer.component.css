@@ -1,25 +1,158 @@
-.footer-contenedor {
-    padding-bottom: 50px; 
-    z-index: 10;
+:host { display: block; }
+
+/* ============ Gestiones / Despacho ============ */
+.footer-compacto {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 6px 12px;
+  margin-top: 30px;
+  background: var(--color-primario, #204977);
+  color: #fff;
+  font-size: 14px;
+}
+.footer-compacto img { max-height: 30px; max-width: 70px; }
+
+/* ============ Tienda ============ */
+.footer-grande {
+  margin-top: 60px;
+  background: var(--color-primario, #204977);
+  color: rgba(255, 255, 255, .85);
+  font-size: .9rem;
 }
 
-.footer {
-    position: fixed;
-    bottom: 0;
-    display: flex;
-    flex-direction: column;
-    padding: 10px;
-    width: 100%; 
-    text-align: center;
-    font-size: 15px;
-    background-color: var(--color-primario);
-    color: white;
-    padding: 0.1rem;
+.footer-grande a { color: inherit; text-decoration: none; }
+.footer-grande a:hover { color: #fff; }
+
+.footer-grande h3 {
+  margin: 0 0 14px;
+  font-size: .8rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #fff;
 }
 
+/* Beneficios */
+.beneficios {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 22px 24px;
+  border-bottom: 1px solid rgba(255, 255, 255, .12);
+}
+.beneficio { display: flex; align-items: center; gap: 12px; }
+.beneficio i {
+  flex: 0 0 42px; height: 42px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(255, 255, 255, .1); color: #fff; font-size: 1.05rem;
+}
+.beneficio strong { display: block; color: #fff; font-size: .88rem; }
+.beneficio span { font-size: .78rem; opacity: .75; }
 
-.footer img {
-    max-height: 45px; 
-    max-width: 45px;
-     margin-bottom: 0.14%; 
+/* Columnas */
+.columnas {
+  display: grid;
+  grid-template-columns: 1.4fr .8fr 1fr 1.3fr;
+  gap: 32px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 36px 24px 28px;
+}
+
+.logo { width: 76px; height: 76px; border-radius: 50%; background: #fff; margin-bottom: 14px; object-fit: contain; }
+.col-nosotros p { line-height: 1.6; margin: 0 0 14px; }
+.texto-nosotros { white-space: pre-line; }
+.horarios { white-space: pre-line; }
+
+.redes { display: flex; gap: 8px; }
+.redes a {
+  width: 36px; height: 36px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(255, 255, 255, .12); color: #fff; font-size: 1rem;
+  transition: background .2s, transform .2s;
+}
+.redes a:hover { background: rgba(255, 255, 255, .25); transform: translateY(-2px); }
+
+.col-links { display: flex; flex-direction: column; gap: 8px; }
+.col-links a { cursor: pointer; width: fit-content; }
+.col-links a:hover { text-decoration: underline; }
+
+.col-contacto { display: flex; flex-direction: column; gap: 12px; }
+.dato { display: flex; align-items: flex-start; gap: 10px; overflow-wrap: anywhere; }
+.dato i { width: 18px; margin-top: 3px; text-align: center; color: #fff; }
+.dato small { opacity: .75; }
+
+.btn-llegar {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--color-primario, #204977) !important;
+  font-weight: 700;
+  font-size: .82rem;
+}
+.btn-llegar:hover { filter: brightness(.95); }
+
+.mapa { border-radius: 14px; overflow: hidden; height: 190px; background: rgba(255, 255, 255, .08); }
+.mapa iframe { width: 100%; height: 100%; border: 0; display: block; }
+
+/* Medios de pago */
+.pagos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 16px 24px;
+  border-top: 1px solid rgba(255, 255, 255, .12);
+}
+.pagos > span { font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #fff; }
+.tarjetas { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tarjetas img { height: 26px; width: auto; padding: 3px 6px; background: #fff; border-radius: 6px; object-fit: contain; }
+.chip-pago { padding: 4px 10px; border-radius: 6px; background: rgba(255, 255, 255, .12); font-size: .78rem; color: #fff; }
+
+/* Pie */
+.pie {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 14px 24px;
+  background: rgba(0, 0, 0, .18);
+  font-size: .8rem;
+  padding-right: 100px;   /* lugar para el botón flotante de WhatsApp (no tapa "EsteroTech") */
+}
+.arriba {
+  border: 1px solid rgba(255, 255, 255, .35);
+  background: transparent;
+  color: #fff !important;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: .78rem;
+  cursor: pointer;
+}
+.arriba:hover { background: rgba(255, 255, 255, .12); }
+.esterotech { display: inline-flex; align-items: center; gap: 6px; }
+.esterotech strong { color: #fff; }
+.esterotech img { max-height: 28px; max-width: 70px; }
+
+/* Responsive */
+@media (max-width: 992px) {
+  .beneficios { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .columnas { grid-template-columns: 1fr 1fr; }
+}
+
+@media (max-width: 576px) {
+  .beneficios { padding: 18px 16px; gap: 14px; }
+  .beneficio i { flex-basis: 36px; height: 36px; font-size: .95rem; }
+  .columnas { grid-template-columns: 1fr; gap: 26px; padding: 28px 16px 22px; }
+  .pagos, .pie { padding-left: 16px; padding-right: 16px; }
+  .pie { flex-direction: column; text-align: center; padding-bottom: 84px; }   /* deja lugar al botón de WhatsApp */
 }

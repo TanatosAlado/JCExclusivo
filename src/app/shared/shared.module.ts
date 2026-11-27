@@ -37,17 +37,23 @@ import { EstiloMarquesinaComponent } from './components/estilo-marquesina/estilo
 import { CardCategoriasComponent } from './components/card-categorias/card-categorias.component';
 import { TasarEquipoComponent } from './components/tasar-equipo/tasar-equipo.component';
 import { CotizaUsadoComponent } from './components/cotiza-usado/cotiza-usado.component';
-import { PaletaColoresComponent } from './components/paleta-colores/paleta-colores.component';
 import { CotizarReparacionComponent } from './components/cotizar-reparacion/cotizar-reparacion.component';
+import { AvisameStockComponent } from './components/avisame-stock/avisame-stock.component';
+import { InvitacionRegistroComponent } from './components/invitacion-registro/invitacion-registro.component';
+import { DeslizarDirective } from './directives/deslizar.directive';
+import { MiniaturaDirective } from './directives/miniatura.directive';
 import { CotizaReparacionComponent } from './components/cotiza-reparacion/cotiza-reparacion.component';
+import { ServicioTecnicoComponent } from './components/servicio-tecnico/servicio-tecnico.component';
 import { CampanaAvisosComponent } from './components/campana-avisos/campana-avisos.component';
 import { PedidoPagoComponent } from './components/pedido-pago/pedido-pago.component';
 
 
 
 
+import { AlertasStockComponent } from './components/alertas-stock/alertas-stock.component';
 @NgModule({
   declarations: [
+    AlertasStockComponent,
     NavbarComponent,
     FooterComponent,
     DashboardComponent,
@@ -58,9 +64,12 @@ import { PedidoPagoComponent } from './components/pedido-pago/pedido-pago.compon
     CardCategoriasComponent,
     TasarEquipoComponent,
     CotizaUsadoComponent,
-    PaletaColoresComponent,
+    AvisameStockComponent,
+    InvitacionRegistroComponent,
+    DeslizarDirective, MiniaturaDirective,
     CotizarReparacionComponent,
     CotizaReparacionComponent,
+    ServicioTecnicoComponent,
     CampanaAvisosComponent,
     PedidoPagoComponent
   ],
@@ -98,6 +107,7 @@ import { PedidoPagoComponent } from './components/pedido-pago/pedido-pago.compon
     
   ],
   exports: [
+    AlertasStockComponent,
     NavbarComponent,
     FooterComponent,
     DashboardComponent,
@@ -133,7 +143,8 @@ import { PedidoPagoComponent } from './components/pedido-pago/pedido-pago.compon
     CardCategoriasComponent,
     TasarEquipoComponent,
     CotizarReparacionComponent,
-    PaletaColoresComponent
+    InvitacionRegistroComponent,
+    DeslizarDirective, MiniaturaDirective
     
  ],
   providers: [

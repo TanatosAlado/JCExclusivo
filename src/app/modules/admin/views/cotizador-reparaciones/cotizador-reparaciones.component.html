@@ -5,10 +5,11 @@
 <div class="container mt-4 mb-5">
   <mat-card>
     <mat-card-subtitle class="mt-2">
-      La <strong>plantilla</strong> define los rubros (Pantalla, Batería…), iguales para todos los modelos.
-      En cada modelo vinculás, por rubro, los <strong>repuestos de tu stock</strong> que le sirven. El precio sale del producto
-      (minorista o mayorista según el cliente, en pesos) y solo se ofrecen los que tienen <strong>stock mayorista</strong>.
-      La mano de obra se suma aparte. En Despacho, con "🧮 Cotizar reparación", se cotiza y se arma la orden del taller.
+      La <strong>plantilla</strong> define los rubros (Pantalla, Batería…) y el recargo. En cada modelo cargás, por rubro, las
+      <strong>opciones</strong>: repuestos de tu stock con su <strong>mano de obra</strong>, o servicios sin repuesto.
+      <strong>Minorista</strong> = (precio mayorista del repuesto × dólar + mano de obra) + {{ recargo }}%.
+      <strong>Mayorista</strong> = solo el repuesto. Se ofrecen los repuestos con <strong>stock mayorista</strong>.
+      En Despacho, con "🧮 Cotizar reparación", se cotiza y se arma la orden del taller.
     </mat-card-subtitle>
 
     <mat-card-content>
@@ -42,9 +43,11 @@
         <button mat-stroked-button type="button" (click)="probar()" [disabled]="!activos.length" [attr.aria-expanded]="probando">
           <mat-icon>calculate</mat-icon> Probar
         </button>
-        <button mat-stroked-button type="button" (click)="importar()" [disabled]="importando" title="Traer los nombres de los modelos del tasador">
-          <mat-icon>download</mat-icon> Traer del tasador
+        <button mat-stroked-button type="button" (click)="abrirCargaRapida()" [disabled]="!modelos.length" [attr.aria-expanded]="!!cargaRapida"
+          title="Cargar la misma mano de obra en varios modelos">
+          <mat-icon>bolt</mat-icon> Carga rápida
         </button>
+        <!-- "Importar Excel" y "Traer del tasador" se sacaron (ya se importó). El código sigue: abrirImportarExcel() / importar() -->
         <button mat-raised-button color="primary" type="button" (click)="nuevo()" [disabled]="!plantilla">
           <mat-icon>add</mat-icon> Nuevo modelo
         </button>
@@ -58,16 +61,83 @@
             <button type="button" class="btn" [class.btn-dark]="tipoPrecio === 'minorista'" [class.btn-outline-dark]="tipoPrecio !== 'minorista'" (click)="tipoPrecio = 'minorista'">Minorista</button>
             <button type="button" class="btn" [class.btn-dark]="tipoPrecio === 'mayorista'" [class.btn-outline-dark]="tipoPrecio !== 'mayorista'" (click)="tipoPrecio = 'mayorista'">Mayorista</button>
           </div>
+          <!-- 👀 Lo mismo que ve el cliente en la web: sin desglose, sin stock, sin descuento y sin los repuestos que no hay -->
+          <button type="button" class="btn btn-sm ms-auto" [class.btn-primary]="comoCliente" [class.btn-outline-primary]="!comoCliente"
+            (click)="comoCliente = !comoCliente" [attr.aria-pressed]="comoCliente">
+            <i class="fas" [class.fa-eye]="!comoCliente" [class.fa-eye-slash]="comoCliente"></i>
+            {{ comoCliente ? 'Volver a ver el desglose' : 'Ver como el cliente' }}
+          </button>
+        </div>
+        <div *ngIf="comoCliente" class="alert alert-info py-2 small mb-2">
+          👀 Así lo ve el cliente {{ tipoPrecio }} en la web: solo el precio final de cada opción, y solo lo que tiene stock.
         </div>
         <app-cotizar-reparacion [modelos]="activos" [plantilla]="plantilla" [tipoPrecio]="tipoPrecio" [dolar]="dolar"
-          [mostrarSinStock]="true" [permitirDescuento]="true"
+          [mostrarSinStock]="!comoCliente" [permitirDescuento]="!comoCliente" [mostrarDesglose]="!comoCliente"
           textoBoton="Listo" (usar)="alProbar($event)" (cancelar)="probando = false"></app-cotizar-reparacion>
+      </div>
+
+      <!-- 📥 Importar desde el Excel -->
+      <div class="panel" *ngIf="importandoExcel">
+        <app-importar-reparaciones [plantilla]="plantilla" [modelos]="modelos" [stock]="stock" [dolar]="dolar"
+          (terminar)="alImportarExcel($event)"></app-importar-reparaciones>
+      </div>
+
+      <!-- ⚡ Carga rápida de mano de obra -->
+      <div class="panel" *ngIf="cargaRapida as c">
+        <h3 class="subtitulo">⚡ Carga rápida de mano de obra</h3>
+        <p class="small text-muted">
+          Elegí el rubro (y si querés, filtrá las opciones por etiqueta, ej. "sin mensaje" u "OLED"), tildá los modelos y
+          poné la mano de obra en $ <strong>sin el recargo</strong>. Se aplica a todas esas opciones de esos modelos.
+        </p>
+        <div class="fila">
+          <label>Rubro
+            <select class="form-select form-select-sm" [(ngModel)]="c.rubroId" (ngModelChange)="c.modelos = {}">
+              <option *ngFor="let r of plantilla?.rubros || []" [ngValue]="r.id">{{ r.nombre }}</option>
+            </select>
+          </label>
+          <label class="flex-grow-1">Solo las opciones que dicen
+            <input type="text" class="form-control form-control-sm" [(ngModel)]="c.filtro" placeholder="(todas) · ej: sin mensaje" (ngModelChange)="c.modelos = {}">
+          </label>
+          <label>Mano de obra $
+            <input type="number" min="0" step="1" class="form-control form-control-sm" [(ngModel)]="c.manoObra" placeholder="Ej: 55000">
+          </label>
+        </div>
+        <div class="d-flex align-items-center gap-2 mt-2 small">
+          <strong>{{ modelosCargaRapida.length }} modelo(s) con esas opciones</strong>
+          <button type="button" class="btn btn-link btn-sm p-0" (click)="tildarTodosCargaRapida(true)">Tildar todos</button>
+          <button type="button" class="btn btn-link btn-sm p-0" (click)="tildarTodosCargaRapida(false)">Ninguno</button>
+        </div>
+        <div class="lista-carga-rapida">
+          <label class="item-carga-rapida" *ngFor="let m of modelosCargaRapida">
+            <input type="checkbox" class="form-check-input m-0" [checked]="!!(m.id && c.modelos[m.id])"
+              (change)="m.id && (c.modelos[m.id] = $any($event.target).checked)">
+            <span class="flex-grow-1">{{ m.nombre }} <small class="text-muted">({{ opcionesCargaRapida(m).length }} opción/es)</small></span>
+            <small class="text-muted">hoy: {{ manoActual(m) }}</small>
+          </label>
+          <div *ngIf="!modelosCargaRapida.length" class="small text-muted p-2">Ningún modelo tiene opciones en ese rubro con ese texto.</div>
+        </div>
+        <div class="d-flex justify-content-end gap-2 mt-3">
+          <button mat-button type="button" (click)="cargaRapida = null">Cancelar</button>
+          <button mat-raised-button color="primary" type="button" (click)="aplicarCargaRapida()" [disabled]="aplicandoCargaRapida || !cantidadCargaRapida.modelos">
+            <mat-icon>bolt</mat-icon> {{ aplicandoCargaRapida ? 'Aplicando…' : 'Aplicar a ' + cantidadCargaRapida.opciones + ' opción(es)' }}
+          </button>
+        </div>
       </div>
 
       <!-- 🌳 Plantilla -->
       <div class="panel" *ngIf="editandoPlantilla as p">
-        <h3 class="subtitulo">Plantilla: rubros</h3>
-        <p class="small text-muted">Al cotizar se pueden elegir varios rubros, pero en cada uno un solo repuesto.</p>
+        <h3 class="subtitulo">Plantilla: rubros y recargo</h3>
+        <div class="fila mb-2">
+          <label>Recargo del precio minorista
+            <div class="input-group input-group-sm recargo">
+              <input type="number" min="0" max="300" step="0.5" class="form-control" [(ngModel)]="p.recargo" (ngModelChange)="errorPlantilla = ''"
+                aria-label="Recargo minorista en %">
+              <span class="input-group-text">%</span>
+            </div>
+          </label>
+          <small class="text-muted align-self-end mb-1">Se suma al repuesto + mano de obra (en el Excel, el ×1,25 = {{ recargoInicial }}%).</small>
+        </div>
+        <p class="small text-muted">Al cotizar se pueden elegir varios rubros, pero en cada uno una sola opción.</p>
         <div class="rubro-edicion" *ngFor="let r of p.rubros; let i = index; let primero = first; let ultimo = last; trackBy: trackId">
           <div class="d-flex align-items-center gap-2">
             <input type="text" class="form-control form-control-sm nombre-rubro" [(ngModel)]="r.nombre" maxlength="60"
@@ -104,39 +174,68 @@
           </div>
         </div>
 
-        <div class="titulo-bloque mt-3">Repuestos del stock
-          <span class="text-muted fw-normal">(buscá el producto y vinculalo; la etiqueta es lo que ve el cliente, ej. "OLED")</span>
+        <div class="titulo-bloque mt-3">Opciones por rubro
+          <span class="text-muted fw-normal">(repuestos del stock con su mano de obra, o servicios sin repuesto; la etiqueta es lo que ve el cliente, ej. "OLED sin mensaje")</span>
           <span *ngIf="cargandoStock" class="spinner-border spinner-border-sm ms-1"></span>
         </div>
         <div class="precios">
           <div class="precio-rubro" *ngFor="let r of plantilla?.rubros || []">
             <strong class="small">{{ r.nombre }}</strong>
             <div class="vinculados">
-              <div class="vinculado" *ngFor="let v of repuestos[r.id]; let i = index; let primero = first; let ultimo = last"
-                [class.sin-stock]="stockRepuesto(stockPorId[v.productoId]) <= 0" [class.inexistente]="!stockPorId[v.productoId] && !cargandoStock">
+              <div class="vinculado" *ngFor="let v of repuestos[r.id]; let i = index; let primero = first; let ultimo = last; trackBy: trackOpcion"
+                [class.servicio]="!v.productoId"
+                [class.sin-stock]="v.productoId && stockRepuesto(stockPorId[v.productoId]) <= 0"
+                [class.inexistente]="v.productoId && !stockPorId[v.productoId] && !cargandoStock">
                 <div class="info">
-                  <span class="small">{{ stockPorId[v.productoId] ? nombreProducto(stockPorId[v.productoId]) : (cargandoStock ? 'Cargando…' : '⚠️ Producto borrado del stock') }}</span>
-                  <span class="small text-muted" *ngIf="stockPorId[v.productoId]">
-                    Min. {{ textoPesos(precioDe(v.productoId, 'minorista')) }} · May. {{ textoPesos(precioDe(v.productoId, 'mayorista')) }} ·
-                    <span [class.text-danger]="stockRepuesto(stockPorId[v.productoId]) <= 0">stock mayorista {{ stockRepuesto(stockPorId[v.productoId]) }}</span>
-                  </span>
+                  <ng-container *ngIf="v.productoId; else servicio">
+                    <span class="small">{{ stockPorId[v.productoId] ? nombreProducto(stockPorId[v.productoId]) : (cargandoStock ? 'Cargando…' : '⚠️ Producto borrado del stock') }}</span>
+                    <span class="small text-muted" *ngIf="stockPorId[v.productoId]">
+                      Mayorista {{ textoPesos(precioDe(v.productoId, 'mayorista')) }} ·
+                      <span [class.text-danger]="stockRepuesto(stockPorId[v.productoId]) <= 0">stock mayorista {{ stockRepuesto(stockPorId[v.productoId]) }}</span>
+                    </span>
+                  </ng-container>
+                  <ng-template #servicio>
+                    <span class="small"><mat-icon class="icono-servicio">build</mat-icon> Servicio (sin repuesto del stock)</span>
+                    <label class="small costo-usd">Costo USD (opcional)
+                      <input type="number" min="0" step="0.01" class="form-control form-control-sm" [(ngModel)]="v.costoUsd" placeholder="0"
+                        [attr.aria-label]="'Costo en USD del servicio ' + (i + 1) + ' de ' + r.nombre">
+                    </label>
+                  </ng-template>
                 </div>
                 <input type="text" class="form-control form-control-sm etiqueta" [(ngModel)]="v.etiqueta" maxlength="40"
-                  placeholder="Etiqueta (opcional)" [attr.aria-label]="'Etiqueta del repuesto ' + (i + 1) + ' de ' + r.nombre">
+                  [placeholder]="v.productoId ? 'Etiqueta (opcional)' : 'Nombre del servicio'" [attr.aria-label]="'Etiqueta de la opción ' + (i + 1) + ' de ' + r.nombre">
+                <label class="small mano">Mano de obra $
+                  <input type="number" min="0" step="1" class="form-control form-control-sm" [(ngModel)]="v.manoObra" placeholder="0"
+                    [attr.aria-label]="'Mano de obra de la opción ' + (i + 1) + ' de ' + r.nombre">
+                </label>
+                <div class="precio-final small">
+                  <ng-container *ngIf="precioOpcionEdicion(v, 'minorista') as pm; else sinPrecio">
+                    <strong>{{ textoPesos(pm) }}</strong> <span class="text-muted">minorista</span>
+                    <span class="d-block text-muted desglose">{{ desgloseEdicion(v) }}</span>
+                  </ng-container>
+                  <ng-template #sinPrecio><span class="text-danger">Sin precio</span></ng-template>
+                  <span class="d-block text-muted" *ngIf="v.productoId && precioOpcionEdicion(v, 'mayorista') as pmay">{{ textoPesos(pmay) }} mayorista</span>
+                </div>
                 <div class="d-flex gap-1">
                   <button type="button" class="btn btn-sm btn-light" (click)="moverRepuesto(r.id, i, -1)" [disabled]="primero" title="Subir"><i class="fas fa-arrow-up"></i></button>
                   <button type="button" class="btn btn-sm btn-light" (click)="moverRepuesto(r.id, i, 1)" [disabled]="ultimo" title="Bajar"><i class="fas fa-arrow-down"></i></button>
-                  <button type="button" class="btn btn-sm btn-outline-danger" (click)="desvincular(r.id, i)" title="Desvincular"><i class="fas fa-times"></i></button>
+                  <button type="button" class="btn btn-sm btn-light" (click)="duplicarOpcion(r.id, i)" [disabled]="(repuestos[r.id].length || 0) >= maxRepuestos"
+                    title="Duplicar (ej. con / sin mensaje)"><i class="far fa-copy"></i></button>
+                  <button type="button" class="btn btn-sm btn-outline-danger" (click)="desvincular(r.id, i)" title="Quitar"><i class="fas fa-times"></i></button>
                 </div>
               </div>
             </div>
             <div class="buscador-repuesto" *ngIf="(repuestos[r.id]?.length || 0) < maxRepuestos">
-              <input type="text" class="form-control form-control-sm" [(ngModel)]="buscarRepuesto[r.id]"
-                placeholder="Buscar en el stock para vincular (nombre, modelo o código)…" [attr.aria-label]="'Buscar repuesto para ' + r.nombre" autocomplete="off">
+              <div class="d-flex gap-2 align-items-center">
+                <input type="text" class="form-control form-control-sm" [(ngModel)]="buscarRepuesto[r.id]"
+                  placeholder="Buscar en el stock para vincular (nombre, modelo o código)…" [attr.aria-label]="'Buscar repuesto para ' + r.nombre" autocomplete="off">
+                <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" (click)="agregarServicio(r.id)"
+                  title="Opción sin repuesto: solo mano de obra (o costo en USD a mano)">+ Servicio</button>
+              </div>
               <div class="resultados" *ngIf="resultadosBusqueda(r.id) as res">
                 <button *ngFor="let p of res" type="button" class="resultado" (click)="vincular(r.id, p)">
                   <span>{{ nombreProducto(p) }}</span>
-                  <small class="text-muted">{{ textoPesos(precioDe(p.id, 'minorista')) }} · stock {{ stockRepuesto(p) }}</small>
+                  <small class="text-muted">mayorista {{ textoPesos(precioDe(p.id, 'mayorista')) }} · stock {{ stockRepuesto(p) }}</small>
                 </button>
                 <div *ngIf="!res.length && (buscarRepuesto[r.id] || '').length >= 2" class="small text-muted p-1">No hay productos con ese nombre.</div>
               </div>
@@ -181,7 +280,7 @@
       <div *ngIf="error" class="alert alert-danger py-2 small">{{ error }}</div>
       <div *ngIf="cargando" class="small text-muted"><span class="spinner-border spinner-border-sm"></span> Cargando…</div>
       <div *ngIf="!cargando && !modelos.length" class="vacio">
-        Todavía no hay modelos. Revisá la <strong>Plantilla</strong> y tocá <strong>Nuevo modelo</strong>, o traé los nombres del tasador.
+        Todavía no hay modelos. Revisá la <strong>Plantilla</strong> y tocá <strong>Nuevo modelo</strong>.
       </div>
       <div class="modelos">
         <div class="tarjeta" *ngFor="let m of visibles" [class.inactivo]="m.activo === false">
@@ -189,11 +288,12 @@
             <strong>{{ m.nombre }}</strong>
             <span *ngIf="m.activo === false" class="badge bg-secondary ms-1">Inactivo</span>
             <div class="small text-muted">{{ resumen(m) }}</div>
+            <div class="small text-warning-emphasis" *ngIf="sinManoObra(m) as n">⚠️ {{ n }} opción(es) sin mano de obra</div>
           </div>
           <ul class="lista-reparaciones" *ngIf="rubrosDe(m) as rs">
             <li *ngFor="let r of rs.slice(0, 4)">{{ r.nombre }}:
               <span *ngFor="let x of r.repuestos; let ultimo = last" [class.text-danger]="x.stock <= 0" [class.text-muted]="x.stock > 0">
-                {{ x.texto }}{{ x.stock <= 0 ? ' (sin stock)' : '' }}{{ ultimo ? '' : ' · ' }}</span>
+                {{ x.texto }}{{ x.precio ? ' ' + textoPesos(x.precio) : '' }}{{ x.stock <= 0 ? ' (sin stock)' : '' }}{{ ultimo ? '' : ' · ' }}</span>
             </li>
             <li *ngIf="rs.length > 4" class="text-muted">y {{ rs.length - 4 }} más…</li>
           </ul>

@@ -1,10 +1,10 @@
 import { Injectable } from '@angular/core';
 import {
-  Firestore, collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, where
+  Firestore, collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, where, writeBatch
 } from '@angular/fire/firestore';
 import { AuditoriaService } from 'src/app/shared/services/auditoria.service';
 import {
-  CotizacionReparacion, ModeloReparacion, PlantillaReparaciones, plantillaInicial, validarModeloReparacion, validarPlantilla
+  CotizacionReparacion, ModeloReparacion, PlantillaReparaciones, RECARGO_INICIAL, plantillaInicial, validarModeloReparacion, validarPlantilla
 } from 'src/app/shared/utils/cotizador-reparaciones';
 
 export class CotizadorReparacionesError extends Error { }
@@ -40,9 +40,10 @@ export class CotizadorReparacionesService {
   async plantilla(): Promise<PlantillaReparaciones> {
     const snap = await getDoc(doc(this.firestore, 'ConfiguracionReparaciones', 'plantilla'));
     const data: any = snap.exists() ? snap.data() : null;
+    const recargo = data?.recargo !== undefined && data?.recargo !== null && isFinite(Number(data.recargo)) ? Number(data.recargo) : RECARGO_INICIAL;
     return Array.isArray(data?.rubros) && data.rubros.length
-      ? { rubros: data.rubros.map((r: any) => ({ id: String(r.id), nombre: String(r.nombre || '') })) }
-      : plantillaInicial();
+      ? { rubros: data.rubros.map((r: any) => ({ id: String(r.id), nombre: String(r.nombre || '') })), recargo }
+      : { ...plantillaInicial(), recargo };
   }
 
   async guardarPlantilla(p: PlantillaReparaciones): Promise<PlantillaReparaciones> {
@@ -50,13 +51,14 @@ export class CotizadorReparacionesService {
     if (!v.plantilla) throw new CotizadorReparacionesError(v.error || 'Revisá la plantilla.');
     await setDoc(doc(this.firestore, 'ConfiguracionReparaciones', 'plantilla'), {
       rubros: v.plantilla.rubros,
+      recargo: v.plantilla.recargo ?? RECARGO_INICIAL,
       actualizado: serverTimestamp(),
       usuario: this.auditoria.getUsuarioActual()
     });
     this.auditoria.registrar({
       accion: 'modificar', entidad: 'CotizadorReparaciones', entidadId: 'plantilla',
       descripcion: 'Modificó la plantilla del cotizador de reparaciones: ' +
-        v.plantilla.rubros.map(r => r.nombre).join(' · ')
+        v.plantilla.rubros.map(r => r.nombre).join(' · ') + ` · recargo minorista ${v.plantilla.recargo ?? RECARGO_INICIAL}%`
     });
     return v.plantilla;
   }
@@ -93,6 +95,35 @@ export class CotizadorReparacionesService {
         (datos.activo ? '' : ' · inactivo')
     });
     return ref.id;
+  }
+
+  /**
+   * Guarda varios modelos de una vez (carga rápida de mano de obra / importación del Excel).
+   * Revisa todos antes de escribir: si uno tiene un error, no se guarda ninguno. Devuelve los ids.
+   */
+  async guardarVarios(modelos: ModeloReparacion[], plantilla: PlantillaReparaciones, descripcion: string): Promise<string[]> {
+    const listos = modelos.map(m => {
+      const v = validarModeloReparacion(m, plantilla);
+      if (!v.modelo) throw new CotizadorReparacionesError(`${m.nombre || 'Un modelo'}: ${v.error || 'revisá los datos.'}`);
+      return v.modelo;
+    });
+    const ids: string[] = [];
+    // De a 400 por lote (Firestore permite hasta 500 escrituras por lote)
+    for (let i = 0; i < listos.length; i += 400) {
+      const lote = writeBatch(this.firestore);
+      for (const m of listos.slice(i, i + 400)) {
+        const ref = m.id ? doc(this.firestore, 'ModelosReparacion', m.id) : doc(collection(this.firestore, 'ModelosReparacion'));
+        const { id, ...datos } = m as any;
+        lote.set(ref, { ...datos, actualizado: serverTimestamp() });
+        ids.push(ref.id);
+      }
+      await lote.commit();
+    }
+    this.auditoria.registrar({
+      accion: 'modificar', entidad: 'CotizadorReparaciones', entidadId: 'varios',
+      descripcion: `${descripcion} (${listos.length} modelo(s))`
+    });
+    return ids;
   }
 
   async eliminar(m: ModeloReparacion): Promise<void> {

@@ -107,9 +107,16 @@ export class ProductosCacheService {
   }
 
   // 🔹 Buscar por código de barras localmente
+  //    Sin distinguir mayúsculas/minúsculas ni espacios: hay lectoras que mandan todo en MAYÚSCULA y otras en minúscula.
+  //    Si hay uno idéntico se prioriza; si no, el que coincide ignorando mayúsculas.
   async getProductoPorCodigo(codigo: string) {
+    const buscado = String(codigo ?? '').trim();
+    if (!buscado) return null;
     const productos = await this.getProductos();
-    return productos.find((p: any) => p.codigoBarras === codigo) || null;
+    const clave = buscado.toLowerCase();
+    return productos.find((p: any) => String(p.codigoBarras ?? '').trim() === buscado)
+      || productos.find((p: any) => String(p.codigoBarras ?? '').trim().toLowerCase() === clave)
+      || null;
   }
 
   // 🔹 Buscar localmente: palabras en cualquier orden, sin tildes ni mayúsculas,
@@ -119,15 +126,24 @@ export class ProductosCacheService {
     return buscarProductosFlexible<any>(productos, termino);
   }
 
+  /**
+   * Actualiza un producto en la copia local. Se COMBINA con lo que ya había: al editar un producto con
+   * variantes llega solo la fila de la variante (código, color, stock), sin descripción, rubro ni padre.
+   * Antes esa fila reemplazaba al producto entero en la copia local y, después, buscarlo por código
+   * (ej. en Ingreso de stock) traía un producto "vacío" que al guardarse borraba esos datos en la base.
+   */
   async actualizarProducto(
     producto: Producto | VarianteProducto
   ): Promise<void> {
 
     const db = await this.dbPromise;
+    const id = (producto as any)?.id;
+    if (!id) return;
+    const anterior = await db.get('productos', id);
 
     await db.put(
       'productos',
-      producto
+      { ...(anterior || {}), ...JSON.parse(JSON.stringify(producto)) }
     );
   }
 

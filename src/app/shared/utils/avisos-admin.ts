@@ -2,9 +2,11 @@
  * 🔔 Avisos para los administradores (funciones puras: se prueban sin Angular).
  *  - Pedidos web que entraron y siguen pendientes (permiso Pedidos).
  *  - Solicitudes de cuenta mayorista pendientes (permiso Clientes, donde se aprueban).
+ *  - 🔔 Avisos de stock: cuando un cliente pide aviso (solo flotante) y cuando vuelve el stock (pendiente).
  */
+import { GrupoAvisos } from './avisos-stock';
 
-export type TipoAvisoAdmin = 'pedido' | 'mayorista';
+export type TipoAvisoAdmin = 'pedido' | 'mayorista' | 'stock' | 'stockok';
 
 export interface AvisoAdmin {
   id: string;                 // 'pedido:<id>' | 'mayorista:<id>'
@@ -64,6 +66,33 @@ export function avisoDeMayorista(id: string, c: any): AvisoAdmin {
     fecha: fechaAviso(s.fecha),
     ruta: '/gestiones/solicitudes-mayoristas',
     etiqueta: '🏪 Nueva solicitud mayorista'
+  };
+}
+
+/** 🔔 Un cliente pidió que le avisen cuando haya stock (solo aviso flotante: todavía no hay nada para hacer) */
+export function avisoDePedidoStock(id: string, a: any): AvisoAdmin {
+  return {
+    id: 'stock:' + id,
+    tipo: 'stock',
+    titulo: `Aviso de stock · ${a?.producto || 'Producto'}`,
+    detalle: [a?.nombre, a?.variante].filter(Boolean).join(' · ') || 'Cliente',
+    fecha: fechaAviso(a?.fecha),
+    ruta: '/gestiones/avisos-stock',
+    etiqueta: '🔔 Pidieron aviso de stock'
+  };
+}
+
+/** ✅ Volvió el stock de algo que pidieron: hay que avisarles (el id cambia si se suman interesados) */
+export function avisoStockVolvio(g: GrupoAvisos): AvisoAdmin {
+  const n = g.avisos.length;
+  return {
+    id: `stockok:${g.clave}:${n}`,
+    tipo: 'stockok',
+    titulo: `Volvió el stock · ${g.producto}${g.variante ? ' (' + g.variante + ')' : ''}`,
+    detalle: `${n} cliente${n === 1 ? '' : 's'} para avisar por WhatsApp`,
+    fecha: fechaAviso(g.ultimaFecha),
+    ruta: '/gestiones/avisos-stock',
+    etiqueta: '✅ Volvió el stock'
   };
 }
 

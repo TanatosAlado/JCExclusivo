@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ViewChild } from '@angular/core';
 import { MatTableDataSource } from '@angular/material/table';
 import { Marquesina } from '../../models/marquesina.model';
 import { AltaMarquesinaComponent } from './components/alta-marquesina/alta-marquesina.component';
@@ -18,7 +18,12 @@ import { ToastService } from 'src/app/shared/services/toast.service';
 export class MarquesinaComponent {
   datasourceMarquesina: MatTableDataSource<Marquesina>
   displayedColumns: string[] = ['mensaje', 'tipoCliente', 'acciones'];
-  paginator!: MatPaginator;
+  // El paginador de la tabla (antes no se enganchaba y por eso no funcionaba)
+  private paginatorRef?: MatPaginator;
+  @ViewChild(MatPaginator) set paginator(p: MatPaginator) {
+    this.paginatorRef = p;
+    if (p) this.datasourceMarquesina.paginator = p;
+  }
   marquesina: Marquesina[] = []
   marquesinaEliminar:string = '';
 
@@ -40,6 +45,8 @@ export class MarquesinaComponent {
             height: 'auto',
             maxHeight: '90vh',
           });
+       // Al guardar, se recarga la lista
+       dialogRef.afterClosed().subscribe(ok => { if (ok) this.getMarquesina(); });
 
   }
 
@@ -52,13 +59,16 @@ export class MarquesinaComponent {
   //FUNCION PARA TRAER LAS MARQUESINAS
  async getMarquesina() {
 
-  this.marquesina =await this.marquesinaService.getMarquesinas();
-
-  this.datasourceMarquesina =
-    new MatTableDataSource(this.marquesina);
-
-  this.datasourceMarquesina.paginator =
-    this.paginator;
+  try {
+    this.marquesina = await this.marquesinaService.getMarquesinas();
+  } catch (e) {
+    console.error('No se pudieron leer las marquesinas', e);
+    this.toastService.toastMessage('No se pudieron leer los mensajes de la marquesina', 'red', 3000);
+    return;
+  }
+  // Se actualizan los datos de la misma tabla (conserva el filtro y el paginador)
+  this.datasourceMarquesina.data = this.marquesina;
+  if (this.paginatorRef) this.datasourceMarquesina.paginator = this.paginatorRef;
 }
 
 //FUNCION PARA EDITAR LA MARQUESINA
@@ -77,15 +87,9 @@ editarMarquesina(marquesina: Marquesina) {
       data: marquesina,
     });
 
-    dialogRef.afterClosed().subscribe((resultado) => {
-      if (resultado) {
-        this.marquesinaService.actualizarMarquesina(resultado)
-          .then(() => {
-            this.getMarquesina();
-          })
-          .catch(error => {
-          });
-      }
+    // El diálogo guarda y se cierra cuando terminó bien: acá solo se recarga la lista
+    dialogRef.afterClosed().subscribe((guardado) => {
+      if (guardado) this.getMarquesina();
     });
   }
 

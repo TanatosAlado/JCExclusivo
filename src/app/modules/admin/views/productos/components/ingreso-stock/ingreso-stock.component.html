@@ -10,7 +10,7 @@
                 Código interno
             </mat-label>
 
-            <input matInput #codigo (keyup.enter)="buscarCodigo(codigo.value)" autofocus>
+            <input matInput #codigo (keyup.enter)="buscarCodigo(codigo.value)" (input)="codigoNoEncontrado = ''" autofocus>
 
             <button matSuffix mat-icon-button (click)="buscarCodigo(codigo.value)">
 
@@ -19,12 +19,27 @@
         </mat-form-field>
     </div>
 
+    <!-- No se encontró: no queda ningún producto elegido (para no ingresar stock en el anterior) -->
+    <div *ngIf="codigoNoEncontrado" class="alert alert-warning d-flex align-items-center gap-2 mt-2 mb-0 py-2" role="alert">
+        <mat-icon>search_off</mat-icon>
+        <span>No hay ningún producto con el código <strong>{{ codigoNoEncontrado }}</strong>.</span>
+    </div>
+
     <div *ngIf="productoSeleccionado" class="card mt-4">
         <div class="card-body">
 
-            <h4>
+            <h4 class="mb-1">
                 {{ productoSeleccionado.descripcion }}
             </h4>
+
+            <!-- Variante: el color / modelo del código buscado (es la que recibe el stock) -->
+            <div class="variante" *ngIf="colorSeleccionado || colorHex || modeloSeleccionado">
+                <span class="chip-variante" *ngIf="modeloSeleccionado">Modelo: <strong>{{ modeloSeleccionado }}</strong></span>
+                <span class="chip-variante" *ngIf="colorSeleccionado || colorHex">
+                    <span class="muestra" *ngIf="colorHex" [style.background]="colorHex"></span>
+                    Color: <strong>{{ colorSeleccionado || colorHex }}</strong>
+                </span>
+            </div>
 
             <p>
                 Código:
@@ -114,8 +129,8 @@
 
     <div *ngIf="productosEncontrados.length">
         <mat-selection-list>
-            <mat-list-option *ngFor="let p of productosEncontrados" (click)="seleccionarProducto(p)">
-                {{p.descripcion}}
+            <mat-list-option *ngFor="let p of productosEncontrados" (click)="elegirDeLista(p)">
+                {{p.descripcion}}<span *ngIf="varianteDe(p)" class="text-muted"> · {{ varianteDe(p) }}</span>
                 <small>
                     {{p.codigoBarras}}
                 </small>
@@ -129,4 +144,4 @@
     <button mat-button mat-dialog-close>
         Cerrar
     </button>
-</mat-dialog-actions>
+</mat-dialog-actions>

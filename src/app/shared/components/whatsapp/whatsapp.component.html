@@ -1,12 +1,8 @@
-<!-- <a *ngIf="infoEmpresa?.whatsapp" [href]="'https://wa.me/' + infoEmpresa.whatsapp" class="whatsapp-float" target="_blank">
-  <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/6/6b/WhatsApp.svg/768px-WhatsApp.svg.png" alt="WhatsApp" />
-</a> -->
-
-
 <a *ngIf="infoEmpresa?.whatsapp"
    [href]="'https://wa.me/' + infoEmpresa.whatsapp"
    class="whatsapp-float"
-   target="_blank">
-
+   [style.bottom.px]="distanciaAbajo"
+   target="_blank" rel="noopener"
+   aria-label="Escribinos por WhatsApp" title="Escribinos por WhatsApp">
   <i class="fab fa-whatsapp"></i>
 </a>

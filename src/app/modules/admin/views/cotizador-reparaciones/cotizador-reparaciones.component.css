@@ -96,3 +96,40 @@
 @media (max-width: 576px) {
   .vinculado { grid-template-columns: 1fr; }
 }
+
+/* Opciones del modelo: repuesto / servicio + etiqueta + mano de obra + precio final */
+.vinculado { grid-template-columns: minmax(0, 1fr) 170px 130px 160px auto; }
+@media (max-width: 992px) {
+  .vinculado { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+@media (max-width: 576px) {
+  .vinculado { grid-template-columns: 1fr; }
+}
+.vinculado.servicio { background: #f5f9ff; border-color: #cfe0f7; }
+.vinculado .mano { display: flex; flex-direction: column; gap: 2px; margin: 0; }
+.vinculado .costo-usd { display: flex; flex-direction: column; gap: 2px; width: 140px; margin: 4px 0 0; }
+.vinculado .precio-final { min-width: 150px; line-height: 1.25; }
+.vinculado .desglose { font-size: .7rem; }
+.icono-servicio { font-size: 15px; width: 15px; height: 15px; vertical-align: -3px; color: #2f6fd6; }
+.recargo { width: 120px; }
+
+/* Carga rápida */
+.lista-carga-rapida {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid #e3e8f0;
+  border-radius: 8px;
+  margin-top: 6px;
+}
+.item-carga-rapida {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid #f0f2f6;
+  margin: 0;
+  cursor: pointer;
+  font-size: .88rem;
+}
+.item-carga-rapida:last-child { border-bottom: 0; }
+.item-carga-rapida:hover { background: #f7f9fc; }

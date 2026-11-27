@@ -87,14 +87,10 @@
                   <ng-template #sinCierre>-</ng-template>
                 </td>
                 <td class="text-nowrap">
-                  <ng-container *ngIf="c.cierre">
-                    <button mat-icon-button type="button" (click)="verInformeCierre(c, 'a4')" matTooltip="Informe A4 / PDF">
-                      <mat-icon>description</mat-icon>
-                    </button>
-                    <button mat-icon-button type="button" (click)="verInformeCierre(c, 'ticket')" matTooltip="Ticket 80 mm">
-                      <mat-icon>receipt_long</mat-icon>
-                    </button>
-                  </ng-container>
+                  <div class="acciones-tabla" *ngIf="c.cierre">
+                    <button type="button" class="accion-tabla ver" (click)="verInformeCierre(c, 'a4')" title="Informe A4 / PDF"><i class="fa-solid fa-file-lines"></i></button>
+                    <button type="button" class="accion-tabla neutro" (click)="verInformeCierre(c, 'ticket')" title="Ticket 80 mm"><i class="fa-solid fa-receipt"></i></button>
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -186,6 +182,7 @@
             <mat-option value="efectivo">Efectivo</mat-option>
             <mat-option value="tarjeta">Tarjeta</mat-option>
             <mat-option value="transferencia">Transferencia / QR</mat-option>
+            <mat-option value="mercadopago">Mercado Pago</mat-option>
             <mat-option value="otros">Otros / sin especificar</mat-option>
           </mat-select>
         </mat-form-field>
@@ -268,10 +265,8 @@
         <ng-container matColumnDef="acciones">
           <th mat-header-cell *matHeaderCellDef></th>
           <td mat-cell *matCellDef="let mov">
-            <button *ngIf="mov.origen === 'gasto' && !mov.anulado" mat-icon-button color="warn" type="button"
-              (click)="anularGasto(mov)" matTooltip="Anular gasto">
-              <mat-icon>block</mat-icon>
-            </button>
+            <button *ngIf="mov.origen === 'gasto' && !mov.anulado" type="button" class="accion-tabla eliminar"
+              (click)="anularGasto(mov)" title="Anular gasto"><i class="fa-solid fa-ban"></i></button>
           </td>
         </ng-container>
 
@@ -300,6 +295,7 @@
             <p class="mb-1">💵 Efectivo: <strong>{{ porMetodo.efectivo | currency:'ARS' }}</strong></p>
             <p class="mb-1">💳 Tarjeta: <strong>{{ porMetodo.tarjeta | currency:'ARS' }}</strong></p>
             <p class="mb-1">🏦 Transferencia / QR: <strong>{{ porMetodo.transferencia | currency:'ARS' }}</strong></p>
+            <p class="mb-1" *ngIf="porMetodo.mercadopago > 0">💳 Mercado Pago: <strong>{{ porMetodo.mercadopago | currency:'ARS' }}</strong></p>
             <p class="mb-1" *ngIf="porMetodo.otros > 0">Otros / sin especificar: <strong>{{ porMetodo.otros | currency:'ARS' }}</strong></p>
           </div>
         </div>
@@ -320,4 +316,4 @@
   </mat-card>
 
 
-</div>
+</div>

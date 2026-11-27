@@ -12,6 +12,11 @@
       >
         <span class="badge-pendientes" *ngIf="gestion.pendientes > 0"
           [title]="gestion.pendientes + ' pendiente(s)'">{{ gestion.pendientes }}</span>
+        <span class="badge-stock-bajo" *ngIf="gestion.ruta === '/gestiones/productos' && stockBajo"
+          (click)="verStockBajo($event)" role="button"
+          [title]="stockBajo + ' producto(s) con stock bajo · tocá para verlos'">
+          <i class="fa-solid fa-triangle-exclamation"></i> {{ stockBajo }}
+        </span>
         <div class="gestion-icon-container">
           <i [class]="gestion.icono"></i>
         </div>

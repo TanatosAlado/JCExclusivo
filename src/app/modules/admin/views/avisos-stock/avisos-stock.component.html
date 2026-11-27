@@ -1,0 +1,76 @@
+<app-encabezado>
+  Avisos de stock
+</app-encabezado>
+
+<div class="container my-4 avisos-stock">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+      <a routerLink="/gestiones/pedidos" class="volver"><i class="fas fa-arrow-left"></i> Pedidos</a>
+      <p class="text-muted small mb-0 mt-1">
+        Clientes que pidieron que les avisen cuando vuelva a entrar un producto. Cuando hay stock, escribiles por WhatsApp
+        (el mensaje ya va armado) y marcalos como avisados.
+      </p>
+    </div>
+    <button type="button" class="btn btn-outline-secondary btn-sm" (click)="cargar()" [disabled]="cargando">
+      <i class="fas fa-sync-alt"></i> Actualizar
+    </button>
+  </div>
+
+  <div class="resumen" *ngIf="!cargando && !error">
+    <button type="button" class="chip" [class.activo]="filtro === 'todos'" (click)="filtro = 'todos'">
+      Todos <span>{{ grupos.length }}</span>
+    </button>
+    <button type="button" class="chip ok" [class.activo]="filtro === 'con-stock'" (click)="filtro = 'con-stock'">
+      ✅ Volvió el stock <span>{{ conStock }}</span>
+    </button>
+    <button type="button" class="chip" [class.activo]="filtro === 'sin-stock'" (click)="filtro = 'sin-stock'">
+      ⏳ Esperando stock <span>{{ grupos.length - conStock }}</span>
+    </button>
+    <small class="text-muted ms-auto">{{ totalInteresados }} cliente(s) esperando</small>
+  </div>
+
+  <div *ngIf="cargando" class="text-center text-muted py-5"><span class="spinner-border spinner-border-sm"></span> Cargando…</div>
+  <div *ngIf="error" class="alert alert-danger">{{ error }}</div>
+  <div *ngIf="!cargando && !error && !gruposFiltrados.length" class="vacio">
+    🎉 {{ grupos.length ? 'Nada en este filtro.' : 'No hay pedidos de aviso pendientes.' }}
+  </div>
+
+  <div class="grupo" *ngFor="let g of gruposFiltrados; trackBy: trackGrupo" [class.con-stock]="g.stock > 0">
+    <div class="grupo-cabecera">
+      <div class="grupo-titulo">
+        <a [href]="linkProducto(g)" target="_blank" rel="noopener" class="nombre">{{ g.producto }}</a>
+        <span *ngIf="g.variante" class="variante">{{ g.variante }}</span>
+        <span class="tipo" [class.may]="g.esMayorista">{{ g.esMayorista ? 'Mayorista' : 'Minorista' }}</span>
+      </div>
+      <div class="grupo-estado">
+        <span *ngIf="g.stock > 0" class="estado ok">✅ Hay stock ({{ g.stock }})</span>
+        <span *ngIf="g.stock <= 0" class="estado espera">⏳ Sin stock</span>
+        <span class="interesados">{{ g.avisos.length }} interesado{{ g.avisos.length === 1 ? '' : 's' }}</span>
+      </div>
+    </div>
+
+    <div class="clientes">
+      <div class="cliente" *ngFor="let a of g.avisos; trackBy: trackAviso">
+        <div class="cliente-datos">
+          <strong>{{ a.nombre }}</strong>
+          <span class="text-muted">{{ mostrarWhatsapp(a.whatsapp) }}</span>
+          <small class="text-muted">{{ a.fecha | date:'dd/MM/yyyy HH:mm' }}{{ a.clienteId ? ' · con cuenta' : ' · invitado' }}</small>
+        </div>
+        <div class="cliente-acciones">
+          <a class="btn btn-sm btn-wsp" [class.ya]="g.avisadosAhora.has(a.id!)" [href]="linkAviso(g, a)" target="_blank" rel="noopener"
+            (click)="abrioWhatsapp(g, a)" [title]="g.stock > 0 ? 'Abrir WhatsApp con el mensaje armado' : 'Todavía no hay stock'">
+            <i class="fab fa-whatsapp"></i> {{ g.avisadosAhora.has(a.id!) ? 'Abierto' : 'Avisar' }}
+          </a>
+          <button type="button" class="btn btn-sm btn-outline-success" (click)="marcarAvisados(g, a)" title="Marcar como avisado">✔</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" (click)="descartar(g, a)" title="Descartar">✕</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="grupo-pie" *ngIf="g.avisos.length > 1">
+      <button type="button" class="btn btn-sm btn-success" (click)="marcarAvisados(g)">
+        ✔ Marcar los {{ g.avisos.length }} como avisados
+      </button>
+    </div>
+  </div>
+</div>

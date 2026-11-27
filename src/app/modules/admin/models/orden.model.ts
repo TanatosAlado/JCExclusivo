@@ -21,9 +21,13 @@ export interface Orden {
   trabajoTerminado?: any;
   estado: string;
   fechaIngreso: Date;
+  /** Quién dio de alta la orden (de la lista de cajeros). Las órdenes viejas no lo tienen. */
+  altaPor?: { id: string; nombre: string; apellido: string } | null;
   fechaEntrega?: Date;
   diasGarantia?: number;
   garantia: boolean;
+  /** 🔁 Vuelve por la misma reparación (ej. se cambió la pantalla y no anda bien): va arriba de todo en la lista */
+  reingreso?: boolean;
   fechaGarantia?: Date;
   observaciones?: string[];
 }

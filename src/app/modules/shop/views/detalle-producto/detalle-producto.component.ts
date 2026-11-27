@@ -1,9 +1,10 @@
-import { Component } from '@angular/core';
+import { Component, Inject, OnDestroy, Optional } from '@angular/core';
+import { Subscription } from 'rxjs';
 import { ActivatedRoute, Router } from '@angular/router';
 import { GeneralService } from 'src/app/shared/services/general.service';
 import { Producto, VarianteProducto } from '../../models/producto.model';
 import { ToastService } from 'src/app/shared/services/toast.service';
-import { MatDialog } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { LoginComponent } from 'src/app/modules/auth/views/login/login.component';
 import { Cliente } from 'src/app/modules/auth/models/cliente.model';
 import { ProductosService } from '../../services/productos.service';
@@ -11,13 +12,17 @@ import { InfoEmpresaService } from 'src/app/shared/services/info-empresa.service
 import { fotosDe, unicas } from 'src/app/shared/utils/fotos';
 import { AnalyticsService } from 'src/app/shared/services/analytics.service';
 import { itemAnalytics } from 'src/app/shared/utils/analytics-tienda';
+import { LinksCompartir, linksCompartir } from 'src/app/shared/utils/compartir';
+import { nombreColor } from 'src/app/shared/utils/colores';
+import { AvisameStockComponent } from 'src/app/shared/components/avisame-stock/avisame-stock.component';
+import { FamiliaColor, familiasDe, muestraFamilia, usaFamiliasColor } from 'src/app/shared/utils/familias-color';
 
 @Component({
   selector: 'app-detalle-producto',
   templateUrl: './detalle-producto.component.html', 
   styleUrls: ['./detalle-producto.component.css']
 })
-export class DetalleProductoComponent {
+export class DetalleProductoComponent implements OnDestroy {
 
   producto!: Producto;
   cantidad = 1;
@@ -25,6 +30,26 @@ export class DetalleProductoComponent {
   coloresFiltrados: VarianteProducto[] = [];
   modeloSeleccionado: string | null = null;
   selectedVariante: VarianteProducto | null = null;
+
+  // 🎨 Color a elección (familias de color; el stock es el total del producto)
+  familiasColor: FamiliaColor[] = [];
+  familiaSeleccionada: FamiliaColor | null = null;
+  readonly muestraFamilia = muestraFamilia;
+
+  // 📝 Observaciones del cliente (ej. número de funda). No reserva stock.
+  observaciones = '';
+
+  get pideObservaciones(): boolean {
+    return (this.producto as any)?.pideObservaciones === true;
+  }
+
+  alEscribirObservaciones(ev: Event) {
+    this.observaciones = ((ev.target as HTMLTextAreaElement)?.value || '').slice(0, 150);
+  }
+
+  elegirFamilia(f: FamiliaColor) {
+    this.familiaSeleccionada = f;
+  }
   esMayorista: boolean = false;
   // sinStock: boolean = false;
   origen: string = '/inicio';
@@ -43,7 +68,24 @@ export class DetalleProductoComponent {
     private router: Router,
     private productosService: ProductosService,
     private infoEmpresaService: InfoEmpresaService,
+    @Optional() @Inject(MAT_DIALOG_DATA) private datosModal: { id: string } | null,
+    @Optional() private dialogRef: MatDialogRef<DetalleProductoComponent> | null
   ) {}
+
+  /** Abierto como modal desde la tienda (si no, es la página /producto/:id de un link compartido) */
+  get enModal(): boolean {
+    return !!this.datosModal?.id;
+  }
+
+  private subs = new Subscription();
+
+  ngOnDestroy() {
+    this.subs.unsubscribe();
+  }
+
+  cerrarModal() {
+    this.dialogRef?.close();
+  }
 
   ngOnInit() {
 
@@ -53,7 +95,7 @@ export class DetalleProductoComponent {
         }
       });
 
-    if (history.state) {
+    if (history.state && !this.enModal) {
 
       this.origen = history.state.origen || '/inicio';
 
@@ -64,22 +106,114 @@ export class DetalleProductoComponent {
     const cliente = this.generalService.getClienteActual();
     this.esMayorista = cliente?.esMayorista ?? false; 
 
-    this.route.params.subscribe(params => {
-      const idProducto = params['id'];
+    // En el modal el id viene de quien lo abre; en la página, de la ruta
+    if (this.enModal) {
+      this.cargarProducto(this.datosModal!.id);
+    } else {
+      this.subs.add(this.route.params.subscribe(params => this.cargarProducto(params['id'])));
+    }
+  }
 
-      this.productosService.getProductoAgrupadoById(idProducto).subscribe(data => {
-        if (!data) return;
+  private subProducto: Subscription | null = null;
 
-        this.producto = data;
-        this.configurarVariantes();
+  private cargarProducto(idProducto: string) {
+    this.subProducto?.unsubscribe();
+    this.subProducto = this.productosService.getProductoAgrupadoById(idProducto).subscribe(data => {
+      if (!data) return;
 
-        // Analytics: una vez por producto (no cada vez que se actualiza el stock)
-        if (this.productoVisto !== data.id) {
-          this.productoVisto = data.id;
-          this.analytics.verProducto(itemAnalytics(data, this.precioVisible, 1));
-        }
-      });
+      this.producto = data;
+      this.configurarVariantes();
+      // 🎨 Familias disponibles hoy (si destildaron la elegida, se deselecciona)
+      this.familiasColor = usaFamiliasColor(data) ? familiasDe(data) : [];
+      if (this.familiaSeleccionada && !this.familiasColor.some(f => f.id === this.familiaSeleccionada!.id)) {
+        this.familiaSeleccionada = null;
+      }
+      this.compartir = linksCompartir(
+        `${window.location.origin}/producto/${encodeURIComponent(data.id || idProducto)}`,
+        `Mirá este producto en JC Exclusivo: ${data.descripcion || ''}`.trim()
+      );
+
+      // Analytics: una vez por producto (no cada vez que se actualiza el stock)
+      if (this.productoVisto !== data.id) {
+        this.productoVisto = data.id;
+        this.analytics.verProducto(itemAnalytics(data, this.precioVisible, 1));
+      }
     });
+    this.subs.add(this.subProducto);
+  }
+
+  // =====================================================
+  // 📤 COMPARTIR
+  // =====================================================
+
+  readonly nombreColor = nombreColor;
+
+  // =====================================================
+  // 🔔 AVISAME CUANDO ESTÉ DISPONIBLE
+  // =====================================================
+
+  /** Con variantes hay que elegir la variante primero (salvo que estén todas sin stock) */
+  get puedeAvisar(): boolean {
+    if (!this.producto) return false;
+    const tipo = this.producto.tipoVariantes;
+    if (!tipo || tipo === 'none') return true;
+    return !!this.selectedVariante || !this.hayAlgunaVarianteConStock;
+  }
+
+  private get hayAlgunaVarianteConStock(): boolean {
+    return (this.producto?.variantes || []).some((v: any) =>
+      (this.esMayorista ? Number(v.stockMayorista) || 0 : Number(v.stockTotal) || 0) > 0);
+  }
+
+  avisame() {
+    const v: any = this.selectedVariante;
+    const variantes = (this.producto?.variantes || []).map((x: any) => x?.id).filter(Boolean);
+    const textoVariante = v ? [v.modelo, nombreColor(v.color) || (v.color && !String(v.color).startsWith('#') ? v.color : '')].filter(Boolean).join(' · ') : '';
+    this.dialog.open(AvisameStockComponent, {
+      data: {
+        productoId: this.producto.id,
+        varianteId: v?.id || null,
+        idsStock: v?.id ? [v.id] : (variantes.length ? variantes : [this.producto.id]),
+        producto: this.producto.descripcion,
+        variante: textoVariante || null,
+        esMayorista: this.esMayorista
+      },
+      width: '440px',
+      maxWidth: '94vw',
+      autoFocus: false,
+      panelClass: 'avisame-dialog'
+    });
+  }
+
+  compartir: LinksCompartir | null = null;
+  linkCopiado = false;
+
+  /** El menú nativo del celular (WhatsApp, Instagram, etc.), si el navegador lo tiene */
+  get puedeCompartirNativo(): boolean {
+    return typeof navigator !== 'undefined' && typeof (navigator as any).share === 'function';
+  }
+
+  async compartirNativo() {
+    if (!this.compartir) return;
+    try {
+      await (navigator as any).share({ title: this.producto?.descripcion, text: this.compartir.texto, url: this.compartir.url });
+    } catch { /* lo canceló */ }
+  }
+
+  async copiarLink() {
+    if (!this.compartir) return;
+    try {
+      await navigator.clipboard.writeText(this.compartir.url);
+    } catch {
+      const t = document.createElement('textarea');
+      t.value = this.compartir.url;
+      document.body.appendChild(t);
+      t.select();
+      try { document.execCommand('copy'); } catch { }
+      t.remove();
+    }
+    this.linkCopiado = true;
+    setTimeout(() => this.linkCopiado = false, 2000);
   }
 
 
@@ -263,7 +397,11 @@ private procesarProductoEnCarrito(cliente: Cliente, producto: Producto) {
 
     const productoFinal: any = {
     ...producto,
-    ...(this.selectedVariante ?? {})
+    ...(this.selectedVariante ?? {}),
+    // 🎨 Color a elección: la familia viaja en el renglón del carrito
+    ...(this.familiasColor.length && this.familiaSeleccionada ? { familiaColor: this.familiaSeleccionada.id } : {}),
+    // 📝 Observaciones del cliente
+    ...(this.pideObservaciones && this.observaciones.trim() ? { observaciones: this.observaciones.trim() } : {})
   };
 
   console.log('Producto final a agregar al carrito:', productoFinal);
@@ -303,20 +441,26 @@ private procesarProductoEnCarrito(cliente: Cliente, producto: Producto) {
 volverATienda() {
   //this.router.navigate([this.origen]);
 
-  this.router.navigate(
-    [this.origen],
-    {
-      state: {
-        filtrosRestaurar: this.estadoAnterior
-      }
+  // origen es una URL completa (ej. "/productos?rubro=Insumos"): navigateByUrl respeta los parámetros.
+  // Con navigate([origen]) el "?" se codificaba como parte de la ruta y Angular no la encontraba.
+  const destino = String(this.origen || '/inicio').startsWith('/') ? this.origen : '/inicio';
+  this.router.navigateByUrl(destino, {
+    state: {
+      filtrosRestaurar: this.estadoAnterior
     }
-  );
+  }).catch(() => this.router.navigateByUrl('/inicio'));
   
 }
 
 puedeAgregar(): boolean {
 
   if (this.sinStock) return false;
+
+  // 📝 Observaciones obligatorias si el producto las pide
+  if (this.pideObservaciones && !this.observaciones.trim()) return false;
+
+  // 🎨 Color a elección: hay que elegir la familia
+  if (this.familiasColor.length) return !!this.familiaSeleccionada;
 
   if (this.producto.tipoVariantes === 'none') return true;
 

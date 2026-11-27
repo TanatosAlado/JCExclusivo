@@ -1,4 +1,4 @@
-import { Component, ViewChild } from '@angular/core';
+import { Component, OnDestroy, ViewChild } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { AltaProductoComponent } from '../alta-producto/alta-producto.component';
 import { ProductosService } from 'src/app/modules/shop/services/productos.service';
@@ -14,6 +14,19 @@ import * as XLSX from 'xlsx';
 import { InfoEmpresaService } from 'src/app/shared/services/info-empresa.service';
 import { IngresoStockComponent } from '../ingreso-stock/ingreso-stock.component';
 import { firstValueFrom } from 'rxjs';
+import { normalizarStock } from 'src/app/modules/admin/services/articulos-orden.service';
+import { AvanceFotos, OptimizarFotosService, avanceInicial, textoBytes } from 'src/app/modules/admin/services/optimizar-fotos.service';
+import Swal from 'sweetalert2';
+import { Subscription } from 'rxjs';
+import { ActivatedRoute } from '@angular/router';
+import { Reparacion, planReparacion } from 'src/app/shared/utils/reparar-productos';
+import { nombreColor } from 'src/app/shared/utils/colores';
+import { EstadoStock, canalBajo, estadoStock, faltanParaMinimo, textoEstado, tieneStockBajo } from 'src/app/shared/utils/stock-bajo';
+import { Firestore, doc, writeBatch } from '@angular/fire/firestore';
+import { AuditoriaService } from 'src/app/shared/services/auditoria.service';
+import {
+  CampoCatalogo, GrupoRepetido, NOMBRE_CAMPO, ajustarAExistente, buscarTodosLosRepetidos, cambiosParaUnificar, nombresElegidos, nombresUnicos
+} from 'src/app/shared/utils/nombres-catalogo';
 
 
 @Component({
@@ -21,7 +34,7 @@ import { firstValueFrom } from 'rxjs';
   templateUrl: './lista-productos.component.html',
   styleUrls: ['./lista-productos.component.css']
 })
-export class ListaProductosComponent {
+export class ListaProductosComponent implements OnDestroy {
 
   rubrosUnicos: string[] = [];
   subrubrosUnicos: string[] = [];
@@ -38,12 +51,223 @@ export class ListaProductosComponent {
   filtroSubrubro: string = '';
   filtroMarca: string = '';
 
-  constructor(public dialog: MatDialog, private productosService: ProductosService, private toastService: ToastService, private infoEmpresaService: InfoEmpresaService) {
+  constructor(public dialog: MatDialog, private productosService: ProductosService, private toastService: ToastService, private infoEmpresaService: InfoEmpresaService,
+    private optimizarFotos: OptimizarFotosService, private firestore: Firestore, private auditoria: AuditoriaService,
+    private route: ActivatedRoute) {
 
+    // 🔔 Desde el aviso de stock bajo se llega con ?stockBajo=1
+    this.route.queryParams.subscribe(params => {
+      if (params['stockBajo'] && !this.soloStockBajo) {
+        this.soloStockBajo = true;
+        this.aplicarFiltros();
+      }
+    });
+  }
+
+  /** 🩹 Variantes dañadas (sin descripción, rubro ni familia) que se pueden reparar */
+  daniados: Reparacion[] = [];
+  reparando = false;
+
+  get reparablesCantidad(): number {
+    return this.daniados.filter(d => d.cambios).length;
+  }
+
+  /** 📉 Ver solo los productos con stock bajo (en el mínimo o por debajo) */
+  soloStockBajo = false;
+  /** Cuántos productos tienen stock bajo (número del botón) */
+  cantidadStockBajo = 0;
+
+  /** Estado del stock de cada fila (para pintar la columna Stock) */
+  estadoDe(p: any): EstadoStock {
+    return estadoStock(p);
+  }
+
+  textoEstadoStock(p: any): string {
+    return textoEstado(p);
+  }
+
+  /** Para pintar las columnas Stock (minorista) y Stock Mayorista */
+  claseCanal(e: EstadoStock, canal: 'minorista' | 'mayorista'): string {
+    if (!canalBajo(e, canal)) return '';
+    return e[canal].total <= 0 ? 'stock-agotado' : 'stock-bajo';
+  }
+
+  alternarStockBajo(): void {
+    this.soloStockBajo = !this.soloStockBajo;
+    this.aplicarFiltros();
+  }
+
+  /** Una sola suscripción a los productos (es en tiempo real: al editar, la tabla se actualiza sola) */
+  private productosSub: Subscription | null = null;
+
+  /** Nombres tal cual están guardados (para que al editar no se cree "MÓDULOS" si ya existe "MODULOS") */
+  private nombresGuardados: Record<CampoCatalogo, string[]> = { rubro: [], subrubro: [], marca: [] };
+
+  /** Rubros / subrubros / marcas escritos de más de una forma (MÓDULOS y MODULOS) */
+  repetidos: GrupoRepetido[] = [];
+  unificando = false;
+  readonly nombreCampo = NOMBRE_CAMPO;
+
+  ngOnDestroy(): void {
+    this.productosSub?.unsubscribe();
+  }
+
+  /**
+   * 🩹 Repara las variantes dañadas: les vuelve a poner la descripción, rubro, subrubro, marca, familia,
+   * moneda y precios de una hermana sana. El código, el color, las fotos y el stock quedan como están.
+   */
+  async repararDaniados(): Promise<void> {
+    const reparables = this.daniados.filter(d => d.cambios);
+    if (this.reparando || !reparables.length) return;
+    const esc = (t: string) => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as any)[c]);
+    const ok = await Swal.fire({
+      title: 'Reparar variantes',
+      html: `<div style="text-align:left;font-size:14px">Se les vuelven a poner los datos de su familia
+        (descripción, rubro, marca, precios…). El código, el color, las fotos y el stock no se tocan.<ul style="margin-top:8px">` +
+        reparables.map(d => `<li><code>${esc(d.codigo)}</code> → ${esc(d.descripcion)}</li>`).join('') + '</ul></div>',
+      icon: 'question', showCancelButton: true, confirmButtonText: 'Reparar', cancelButtonText: 'Cancelar'
+    });
+    if (!ok.isConfirmed) return;
+    this.reparando = true;
+    try {
+      const lote = writeBatch(this.firestore);
+      reparables.forEach(d => lote.update(doc(this.firestore, 'productos', d.id), d.cambios!));
+      await lote.commit();
+      this.auditoria.registrar({
+        accion: 'modificar', entidad: 'productos', entidadId: reparables.map(d => d.id).join(','),
+        descripcion: `Reparó ${reparables.length} variante(s) dañada(s): ` + reparables.map(d => `${d.codigo} → ${d.descripcion}`).join(' · '),
+        extra: { reparadas: reparables }
+      });
+      Swal.fire({ icon: 'success', title: 'Listo', text: `Se repararon ${reparables.length} variante(s).`, timer: 2000, showConfirmButton: false });
+    } catch (e: any) {
+      console.error('No se pudieron reparar', e);
+      Swal.fire('Error', 'No se pudieron reparar. ' + (e?.message || ''), 'error');
+    } finally {
+      this.reparando = false;
+    }
+  }
+
+  /** "MÓDULOS / MODULOS" */
+  textoVariantes(g: GrupoRepetido): string {
+    return g.variantes.map(v => v.nombre).join(' / ');
+  }
+
+  /**
+   * 🏷️ Unifica los nombres escritos de más de una forma: los productos pasan a tener el nombre sin acentos
+   * (ej. todo lo que dice "MÓDULOS" pasa a "MODULOS"). Así en las listas y en la tienda queda uno solo.
+   */
+  async unificarRepetidos(): Promise<void> {
+    if (this.unificando || !this.repetidos.length) return;
+    const grupos = [...this.repetidos];
+    const cambios = cambiosParaUnificar(this.productos, grupos);
+    if (!cambios.length) return;
+
+    const esc = (t: string) => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as any)[c]);
+    const filas = grupos.map(g => {
+      const otros = g.variantes.filter(v => v.nombre !== g.elegido)
+        .map(v => `<s>${esc(v.nombre)}</s> <small>(${v.cantidad})</small>`).join(', ');
+      return `<tr><td style="padding:4px 8px;color:#666">${NOMBRE_CAMPO[g.campo]}</td>
+        <td style="padding:4px 8px">${otros}</td>
+        <td style="padding:4px 8px">→ <strong>${esc(g.elegido)}</strong></td></tr>`;
+    }).join('');
+    const ok = await Swal.fire({
+      title: 'Unificar nombres',
+      html: `<div style="text-align:left;font-size:14px">
+          Se van a corregir <strong>${cambios.length}</strong> producto(s) para que cada nombre quede escrito de una sola forma
+          (se deja el que no tiene acentos):
+          <div style="max-height:260px;overflow:auto;margin-top:10px"><table style="width:100%;border-collapse:collapse">${filas}</table></div>
+        </div>`,
+      icon: 'question', showCancelButton: true, confirmButtonText: 'Unificar', cancelButtonText: 'Cancelar', width: 640
+    });
+    if (!ok.isConfirmed) return;
+
+    this.unificando = true;
+    try {
+      // De a 400 por lote (Firestore permite hasta 500 escrituras por lote)
+      for (let i = 0; i < cambios.length; i += 400) {
+        const lote = writeBatch(this.firestore);
+        cambios.slice(i, i + 400).forEach(c => lote.update(doc(this.firestore, 'productos', c.id), c.cambios));
+        await lote.commit();
+      }
+      this.auditoria.registrar({
+        accion: 'modificar',
+        entidad: 'productos',
+        descripcion: `Unificó nombres repetidos en ${cambios.length} producto(s): ` +
+          grupos.map(g => `${NOMBRE_CAMPO[g.campo]} ${this.textoVariantes(g)} → ${g.elegido}`).join(' · '),
+        extra: { grupos: grupos.map(g => ({ campo: g.campo, elegido: g.elegido, variantes: g.variantes })), productos: cambios.length }
+      });
+      // Si había un filtro elegido con el nombre viejo, sigue andando (se compara sin acentos)
+      Swal.fire({ icon: 'success', title: 'Listo', text: `Se unificaron los nombres en ${cambios.length} producto(s).`, timer: 2200, showConfirmButton: false });
+    } catch (e: any) {
+      console.error('No se pudieron unificar los nombres', e);
+      Swal.fire('Error', 'No se pudieron unificar todos los nombres. ' + (e?.message || '') + ' Lo que ya se corrigió quedó guardado: podés volver a tocar "Unificar".', 'error');
+    } finally {
+      this.unificando = false;
+    }
   }
 
   ngOnInit(): void {
     this.obtenerProductos();
+  }
+
+  // =====================================================
+  // 🖼️ OPTIMIZAR FOTOS (convierte las fotos viejas al formato liviano, una sola vez)
+  // =====================================================
+
+  optimizandoFotos = false;
+
+  async optimizarFotosViejas() {
+    if (this.optimizandoFotos) return;
+    const ok = await Swal.fire({
+      title: 'Optimizar fotos',
+      html: 'Se convierten las fotos de productos y equipos a un formato liviano (y se arma la miniatura de cada una) ' +
+        'para que la tienda cargue mucho más rápido.<br><br>Las fotos originales <strong>no se borran</strong>. ' +
+        'Puede tardar varios minutos: dejá esta pestaña abierta. Si se corta, se puede volver a correr y sigue con las que faltan.',
+      icon: 'info', showCancelButton: true, confirmButtonText: 'Optimizar', cancelButtonText: 'Ahora no'
+    });
+    if (!ok.isConfirmed) return;
+
+    this.optimizandoFotos = true;
+    let cortar = false;
+    const texto = (a: AvanceFotos) =>
+      `<div style="text-align:left;font-size:15px;line-height:1.7">
+        Revisando: <strong>${a.coleccion === 'Equipos' ? 'equipos' : 'productos'}</strong><br>
+        Documentos revisados: <strong>${a.documentos}</strong><br>
+        Fotos convertidas: <strong>${a.convertidas}</strong>${a.yaListas ? ` · ya estaban listas: ${a.yaListas}` : ''}<br>
+        ${a.convertidas ? `Peso: ${textoBytes(a.bytesAntes)} → <strong>${textoBytes(a.bytesDespues)}</strong><br>` : ''}
+        ${a.errores.length ? `<span style="color:#b02a37">No se pudieron convertir: ${a.errores.length}</span>` : ''}
+      </div>`;
+    Swal.fire({
+      title: 'Optimizando fotos…', html: texto(avanceInicial()),
+      allowOutsideClick: false, showConfirmButton: false, showCancelButton: true, cancelButtonText: 'Cortar'
+    }).then(r => { if (r.dismiss === Swal.DismissReason.cancel) cortar = true; });
+
+    try {
+      const fin = await this.optimizarFotos.optimizarTodo(a => {
+        const html = Swal.getHtmlContainer();
+        if (html && !a.terminado && !a.cancelado) html.innerHTML = texto(a);
+      }, () => cortar);
+      const ahorro = fin.bytesAntes > 0 ? Math.round((1 - fin.bytesDespues / fin.bytesAntes) * 100) : 0;
+      const errores = fin.errores.length
+        ? `<br><br><span style="color:#b02a37">${fin.errores.length} foto(s) no se pudieron convertir (siguen como estaban):</span>
+           <div style="max-height:140px;overflow:auto;text-align:left;font-size:12px">${fin.errores.slice(0, 20)
+             .map(e => `• ${e.coleccion} ${e.id}: ${e.motivo}`).join('<br>')}</div>` : '';
+      await Swal.fire({
+        title: fin.cancelado ? 'Optimización cortada' : '¡Listo!',
+        html: `Fotos convertidas: <strong>${fin.convertidas}</strong>` +
+          (fin.convertidas ? `<br>Peso: ${textoBytes(fin.bytesAntes)} → <strong>${textoBytes(fin.bytesDespues)}</strong> (${ahorro}% menos)` : '') +
+          (fin.yaListas ? `<br>Ya estaban optimizadas: ${fin.yaListas}` : '') +
+          (fin.externas ? `<br>De otros sitios (no se tocan): ${fin.externas}` : '') +
+          (fin.cancelado ? '<br><br>Cuando quieras, volvé a correrlo: sigue con las que faltan.' : '') + errores,
+        icon: fin.cancelado ? 'info' : (fin.errores.length ? 'warning' : 'success')
+      });
+      this.obtenerProductos();
+    } catch (e: any) {
+      console.error('Error optimizando fotos', e);
+      Swal.fire('No se pudo terminar', (e?.message || 'Probá de nuevo.') + ' Lo que ya se convirtió quedó guardado: si lo volvés a correr, sigue con las que faltan.', 'error');
+    } finally {
+      this.optimizandoFotos = false;
+    }
   }
 
   ngAfterViewInit() {
@@ -118,7 +342,12 @@ getDescripcionVariantes(p: any): string {
 
   obtenerProductos(): void {
 
-    this.productosService.obtenerProductos().subscribe(
+    // Ya está suscripto (tiempo real): los cambios llegan solos, sin perder los filtros
+    if (this.productosSub) {
+      return;
+    }
+
+    this.productosSub = this.productosService.obtenerProductos().subscribe(
       (productos: Producto[]) => {
 
         // 🔥 Primero normalizamos cada producto
@@ -142,73 +371,32 @@ getDescripcionVariantes(p: any): string {
           )
         );
 
-        this.rubrosUnicos = [
-          ...new Set(
-            this.productos
-              .map(p => p.rubro?.trim())
-              .filter(Boolean)
-              .map(rubro => rubro!.toUpperCase())
-          )
-        ].sort((a, b) => a.localeCompare(b));
+        // 🏷️ Listas sin repetidos: "MÓDULOS" y "MODULOS" aparecen una sola vez
+        this.rubrosUnicos = nombresUnicos(this.productos, 'rubro');
+        this.subrubrosUnicos = nombresUnicos(this.productos, 'subrubro');
+        this.marcasUnicas = nombresUnicos(this.productos, 'marca');
+        this.nombresGuardados = {
+          rubro: nombresElegidos(this.productos, 'rubro'),
+          subrubro: nombresElegidos(this.productos, 'subrubro'),
+          marca: nombresElegidos(this.productos, 'marca')
+        };
+        this.repetidos = buscarTodosLosRepetidos(this.productos);
+        this.cantidadStockBajo = this.productos.filter(tieneStockBajo).length;
+        this.daniados = planReparacion(this.productos);
 
-        this.subrubrosUnicos = [
-          ...new Set(
-            this.productos
-              .map(p => p.subrubro?.trim())
-              .filter(Boolean)
-              .map(subrubro => subrubro!.toUpperCase())
-          )
-        ].sort((a, b) => a.localeCompare(b));
+        if (this.datasourceProductos) {
+          // 🔄 Solo cambian los datos: la búsqueda, el rubro / subrubro / marca y la página quedan como estaban
+          this.datasourceProductos.data = this.productos;
+          return;
+        }
 
-        this.marcasUnicas = [
-          ...new Set(
-            this.productos
-              .map(p => p.marca?.trim())
-              .filter(Boolean)
-              .map(marca => marca!.toUpperCase())
-          )
-        ].sort((a, b) => a.localeCompare(b));
-
-
-
-        // 🧱 Creamos nuevamente el datasource
+        // 🧱 La primera vez se arma la tabla
         this.datasourceProductos =
           new MatTableDataSource(this.productos);
-
-        // 🔎 Buscador personalizado
-        this.datasourceProductos.filterPredicate =
-          (producto: Producto, filtro: string): boolean => {
-
-            // Unimos todos los campos que queremos poder buscar
-            const textoProducto = [
-
-              producto.descripcion,
-              producto.rubro,
-              producto.subrubro,
-              producto.marca,
-
-              // Por si algún producto tiene estos campos
-              (producto as any).modelo,
-              (producto as any).color
-
-            ]
-            .filter(valor =>
-              valor !== null &&
-              valor !== undefined &&
-              valor !== ''
-            )
-            .join(' ');
-
-            return this.coincideBusqueda(
-              textoProducto,
-              filtro
-            );
-          };
-
-        // 🔄 Restauramos la búsqueda anterior
-        // después de reconstruir el datasource.
-        this.datasourceProductos.filter =
-          this.filtroActual;
+        this.configurarFiltro();
+        if (this.hayFiltrosActivos()) {
+          this.datasourceProductos.filter = Date.now().toString();
+        }
 
         // 📄 Paginador
         this.datasourceProductos.paginator =
@@ -262,11 +450,29 @@ normalizarStock(producto: any) {
 
     dialogRef.afterClosed().subscribe((resultado) => {
       if (resultado) {
+        // Si escribieron un rubro / subrubro / marca que ya existe de otra forma ("Módulos"), queda el que ya está
+        for (const campo of ['rubro', 'subrubro', 'marca'] as CampoCatalogo[]) {
+          if (typeof resultado[campo] === 'string') {
+            resultado[campo] = ajustarAExistente(resultado[campo], this.nombresGuardados[campo]);
+          }
+        }
+        // La tabla se actualiza sola (tiempo real) y mantiene la búsqueda y los filtros
         this.productosService.actualizarProducto(resultado)
-          .then(() => {
-            this.obtenerProductos(); // Refrescar la lista después de cerrar el modal
+          .then(r => {
+            // Variantes que no se pudieron guardar (el resto sí): se avisa cuáles
+            if (r?.omitidas?.length) {
+              const lista = r.omitidas.map(o => `<li><strong>${o.detalle}</strong>: ${o.motivo}</li>`).join('');
+              Swal.fire({
+                icon: 'warning',
+                title: 'Se guardó, pero no todo',
+                html: `El producto y las demás variantes se guardaron. Quedaron afuera:<ul style="text-align:left;margin-top:8px">${lista}</ul>` +
+                  `Volvé a abrir el producto para ver la lista actualizada.`
+              });
+            }
           })
           .catch(error => {
+            console.error('No se pudo guardar el producto', error);
+            Swal.fire('Error', 'No se pudo guardar el producto. ' + (error?.message || ''), 'error');
           });
       }
     });
@@ -370,10 +576,8 @@ normalizarStock(producto: any) {
 
 
   getStockTotal(element: any): number {
-    if (!element.stockSucursales || !Array.isArray(element.stockSucursales)) {
-      return 0;
-    }
-    return element.stockSucursales.reduce((total, s) => total + (s.cantidad || 0), 0);
+    // Array o mapa (estructura vieja)
+    return normalizarStock(element?.stockSucursales).reduce((total, s) => total + (s.cantidad || 0), 0);
   }
 
   abrirIngresoStock(): void {
@@ -504,6 +708,12 @@ normalizarStock(producto: any) {
         this.getStockTotal(producto) +
         (producto.stockMayorista ?? 0),
 
+      // 📉 Para armar el pedido de reposición
+      'Stock mínimo': Number(producto.stockMinimo) || 0,
+      'Faltan minorista': faltanParaMinimo(producto, 'minorista'),
+      'Faltan mayorista': faltanParaMinimo(producto, 'mayorista'),
+      'Estado stock': this.textoEstadoStock(producto),
+
       'Precio minorista': producto.precioMinorista ?? 0,
       'Precio mayorista': producto.precioMayorista ?? 0,
 
@@ -584,11 +794,8 @@ normalizarStock(producto: any) {
   }
 
 
-  aplicarFiltros(): void {
-
-    if (!this.datasourceProductos) {
-      return;
-    }
+  /** Buscador + rubro + subrubro + marca (todos juntos) */
+  private configurarFiltro(): void {
 
     this.datasourceProductos.filterPredicate =
       (producto: Producto, filtro: string): boolean => {
@@ -600,6 +807,9 @@ normalizarStock(producto: any) {
         const textoProducto = [
 
           producto.descripcion,
+          (producto as any).nombre,
+          producto.codigoBarras,
+          nombreColor((producto as any).color),
           producto.rubro,
           producto.subrubro,
           producto.marca,
@@ -658,14 +868,33 @@ normalizarStock(producto: any) {
         // ✅ RESULTADO FINAL
         // ==============================
 
+        // ==============================
+        // 📉 STOCK BAJO
+        // ==============================
+
+        const coincideStock =
+          !this.soloStockBajo ||
+          tieneStockBajo(producto);
+
         return (
           coincideTexto &&
           coincideRubro &&
           coincideSubrubro &&
-          coincideMarca
+          coincideMarca &&
+          coincideStock
         );
       };
 
+
+  }
+
+  aplicarFiltros(): void {
+
+    if (!this.datasourceProductos) {
+      return;
+    }
+
+    this.configurarFiltro();
 
     // 🔄 Ejecutamos nuevamente el filtro
     this.datasourceProductos.filter =
@@ -684,6 +913,7 @@ normalizarStock(producto: any) {
     this.filtroRubro = '';
     this.filtroSubrubro = '';
     this.filtroMarca = '';
+    this.soloStockBajo = false;
 
     if (this.datasourceProductos) {
       this.datasourceProductos.filter = '';
@@ -701,7 +931,8 @@ normalizarStock(producto: any) {
       this.filtroActual ||
       this.filtroRubro ||
       this.filtroSubrubro ||
-      this.filtroMarca
+      this.filtroMarca ||
+      this.soloStockBajo
     );
 
   }
@@ -724,6 +955,10 @@ normalizarStock(producto: any) {
 
     if (this.filtroMarca) {
       filtros.push(`Marca-${this.filtroMarca}`);
+    }
+
+    if (this.soloStockBajo) {
+      filtros.push('StockBajo');
     }
 
     return filtros

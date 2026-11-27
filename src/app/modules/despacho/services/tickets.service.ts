@@ -24,6 +24,8 @@ import { nombreColor } from 'src/app/shared/utils/colores';
 import { abrirVistaPrevia, imprimirEnPagina } from 'src/app/shared/utils/imprimir';
 import { textoVencimiento } from './credito-casa';
 import { CreditoError, CreditosService, LecturaAnulacionCuota } from './creditos.service';
+import { SaldoFavorError, SaldosFavorService, LecturaAnulacionSaldos } from './saldos-favor.service';
+import { InfoEmpresaService } from 'src/app/shared/services/info-empresa.service';
 
 /** Leyenda de validez del presupuesto (se puede cambiar acá) */
 export const VALIDEZ_PRESUPUESTO = 'Precios válidos por el día de la fecha, sujetos a disponibilidad de stock.';
@@ -64,6 +66,8 @@ export interface ResultadoAnulacion {
   puntosRevertidos: boolean;
   cuponDevuelto: boolean;
   cajaCerrada: boolean;            // la caja del ticket ya estaba cerrada
+  /** 💵 Importe del retiro automático (equipo en efectivo) que se anuló con el ticket */
+  retiroAnulado?: number | null;
   ordenReparacion: string | null;  // si era un cobro de reparación: nº de orden(es) a las que se les descontó el cobro ("1234" o "1234, 1240")
   /** Si tocaba la cuenta corriente: 'cargo' = se descontó la deuda; 'pago' = la deuda volvió a quedar pendiente */
   cuentaCorriente: { tipo: 'cargo' | 'pago'; cliente: string; importe: number } | null;
@@ -75,8 +79,12 @@ export interface ResultadoAnulacion {
   canjeDevuelto?: string | null;
   /** 🔁 Si era una refinanciación: el crédito nuevo se anuló y el viejo volvió a quedar vigente */
   refinanciacionDeshecha?: boolean;
+  /** 🛍️ Si era el cobro de un pedido web: nº de pedido y si volvió a Pedidos Pendientes */
+  pedidoWeb?: { nroPedido: any; volvioAPendientes: boolean } | null;
   /** 🏠 Si era un cobro de cuotas: qué cuotas volvieron a quedar pendientes (ej. "2, 3") */
   cuotasRevertidas?: string | null;
+  /** 💚 Señas / notas de crédito: qué se revirtió */
+  saldosFavor?: string[];
 }
 
 /**
@@ -97,8 +105,19 @@ export class TicketsService {
     private auditoria: AuditoriaService,
     private cuentas: CuentaCorrienteService,
     private equipos: EquiposService,
-    private creditos: CreditosService
-  ) { }
+    private creditos: CreditosService,
+    private saldos: SaldosFavorService,
+    infoEmpresa: InfoEmpresaService
+  ) {
+    // 💵 Dólar de la empresa (Gestiones → Empresa) para el equivalente en US$ del ticket
+    infoEmpresa.obtenerInfoGeneral().subscribe((info: any) => {
+      const d = Number(info?.dolar);
+      this.dolar = d > 1 ? d : 0;
+    });
+  }
+
+  /** Dólar de la empresa vigente (0 = no cargado) */
+  private dolar = 0;
 
   /** Referencia al contador de tickets (para usar dentro de la transacción de la venta) */
   refContador() {
@@ -149,6 +168,10 @@ export class TicketsService {
 
     // ↩ Nota de devolución: se anula aparte (el stock vuelve a salir y se repone la deuda / la plata)
     if (venta.tipoVenta === 'devolucion') return this.anularDevolucion(venta, motivo.trim());
+    // 💚 La devolución de una seña no se anula (la seña ya quedó cancelada y la plata salió de la caja)
+    if (venta.tipoVenta === 'devolucionsena') {
+      throw new TicketError('La devolución de una seña no se puede anular. Si hubo un error, cargá una seña nueva.');
+    }
 
     const ventaRef = doc(this.firestore, 'Ventas', venta.id);
     const cajaRef = venta.cajaId ? doc(this.firestore, 'Cajas', venta.cajaId) : null;
@@ -185,7 +208,8 @@ export class TicketsService {
       equiposDevueltos: [],
       canjeDevuelto: null,
       creditoAnulado: false,
-      cuotasRevertidas: null
+      cuotasRevertidas: null,
+      saldosFavor: []
     });
     // 🏠 Crédito de la casa: se anula junto con el ticket, solo si no tiene cuotas pagadas
     // 🔁 Refinanciación: se anula el crédito nuevo y el viejo vuelve a quedar vigente
@@ -193,6 +217,10 @@ export class TicketsService {
     const creditoRef = idCreditoTicket ? doc(this.firestore, 'Creditos', idCreditoTicket) : null;
     const creditoViejoRef = venta.tipoVenta === 'refinanciacion' && venta.refinanciacion?.creditoAnterior?.id
       ? doc(this.firestore, 'Creditos', venta.refinanciacion.creditoAnterior.id) : null;
+    // 🛍️ Cobro de un pedido web: el pedido vuelve a "Pedidos Pendientes" (el stock sigue reservado para el pedido)
+    const pedidoWebId: string | null = venta.tipoVenta === 'pedidoweb' && venta.pedido?.id ? String(venta.pedido.id) : null;
+    const pedidoFinRef = pedidoWebId ? doc(this.firestore, 'Pedidos Finalizados', pedidoWebId) : null;
+    const pedidoPendRef = pedidoWebId ? doc(this.firestore, 'Pedidos Pendientes', pedidoWebId) : null;
     let resultado: ResultadoAnulacion = vacio();
 
     await runTransaction(this.firestore, async (tx) => {
@@ -222,6 +250,10 @@ export class TicketsService {
       const cajaSnap = cajaRef ? await tx.get(cajaRef) : null;
       const clienteSnap = clienteRef ? await tx.get(clienteRef) : null;
       const cuponSnap = cuponRef ? await tx.get(cuponRef) : null;
+      // 💵 Retiro automático del equipo cobrado en efectivo: se anula con el ticket (si la caja sigue abierta)
+      const movRetiroId: string | null = actual.retiroAutomatico?.movimientoId || null;
+      const movRetiroRef = movRetiroId ? doc(this.firestore, 'MovimientosCaja', movRetiroId) : null;
+      const movRetiroSnap = movRetiroRef ? await tx.get(movRetiroRef) : null;
       const ordenesSnap = [];
       for (const ref of refsOrden) {
         ordenesSnap.push({ ref, snap: await tx.get(ref) });
@@ -269,6 +301,8 @@ export class TicketsService {
       }
       const creditoViejoSnap = creditoViejoRef ? await tx.get(creditoViejoRef) : null;
       const creditoViejo: any = creditoViejoSnap?.exists() ? creditoViejoSnap.data() : null;
+      const pedidoFinSnap = pedidoFinRef ? await tx.get(pedidoFinRef) : null;
+      const pedidoPendSnap = pedidoPendRef ? await tx.get(pedidoPendRef) : null;
 
       // 🏠 Cobro de cuotas: las cuotas que pagó vuelven a quedar pendientes
       let lecturaCuota: LecturaAnulacionCuota | null = null;
@@ -288,11 +322,22 @@ export class TicketsService {
         throw e;
       }
 
+      // 💚 Señas / notas de crédito
+      let lecturaSaldos: LecturaAnulacionSaldos | null = null;
+      try {
+        lecturaSaldos = await this.saldos.leerAnulacion(tx, { ...actual, id: venta.id });
+      } catch (e) {
+        if (e instanceof SaldoFavorError) throw new TicketError(e.message);
+        throw e;
+      }
+      // Equipos señados que se vendieron con su seña: vuelven a "reservado" (no a "disponible")
+      const reservasAVolver = SaldosFavorService.reservasAVolver(lecturaSaldos, venta.id);
+
       // ---------- Stock ----------
       const cambiosStock = new Map<string, any>();
       for (const item of (actual.items || [])) {
-        // Los cobros de reparación no tienen stock
-        if (item.tipo === 'reparacion' || !item.productoId) continue;
+        // Los cobros de reparación y de pedidos web no tienen stock (el del pedido se descontó en la web)
+        if (item.tipo === 'reparacion' || item.tipo === 'pedidoweb' || actual.tipoVenta === 'pedidoweb' || !item.productoId) continue;
 
         const prod = productos.get(item.productoId);
         if (!prod) {
@@ -359,7 +404,21 @@ export class TicketsService {
         if (datosCaja.abierta === false) {
           resultado.cajaCerrada = true;
         } else {
-          tx.update(cajaRef, { cantidadAnulaciones: (Number(datosCaja.cantidadAnulaciones) || 0) + 1 });
+          const cambiosCaja: any = { cantidadAnulaciones: (Number(datosCaja.cantidadAnulaciones) || 0) + 1 };
+          // 💵 El retiro automático del equipo se anula también (la plata tiene que volver a la caja para devolverla)
+          if (movRetiroRef && movRetiroSnap?.exists() && (movRetiroSnap.data() as any).anulado !== true) {
+            tx.update(movRetiroRef, {
+              anulado: true,
+              motivoAnulacion: `Se anuló el ticket #${this.numeroFormateado(venta)}: ${motivo.trim()}`,
+              anuladoPor: usuario,
+              anuladoEn: serverTimestamp()
+            });
+            cambiosCaja.cantidadMovimientos = (Number(datosCaja.cantidadMovimientos) || 0) + 1;
+            const importeRetiro = Number((movRetiroSnap.data() as any).importe) || 0;
+            resultado.retiroAnulado = importeRetiro;
+            if (registro) registro.descripcion += ` · 💵 se anuló el retiro automático de $${importeRetiro.toFixed(2)}`;
+          }
+          tx.update(cajaRef, cambiosCaja);
         }
       }
 
@@ -384,8 +443,10 @@ export class TicketsService {
       // Equipos: vuelven a "disponible" (si siguen marcados como vendidos por ESTE ticket)
       for (const l of lecturasEquipos) {
         if (!l.data || l.data.estado !== 'vendido' || l.data.venta?.ventaId !== venta.id) continue;
+        const reserva = reservasAVolver.get(l.item.equipoId) || null;
         tx.update(l.ref, {
-          estado: 'disponible',
+          estado: reserva ? 'reservado' : 'disponible',
+          ...(reserva ? { reserva } : {}),
           venta: null,
           ventasAnuladas: [...(l.data.ventasAnuladas || []), {
             ventaId: venta.id,
@@ -396,7 +457,7 @@ export class TicketsService {
           }]
         });
         if (l.imeiRef) tx.set(l.imeiRef, { equipoId: l.item.equipoId, modelo: l.data.modelo || l.item.equipo?.modelo || '' });
-        resultado.equiposDevueltos.push(`${l.item.nombre} (IMEI ${l.data.imei})`);
+        if (!reserva) resultado.equiposDevueltos.push(`${l.item.nombre} (IMEI ${l.data.imei})`);
       }
 
       if (canjeRef && canjeId && equipoCanje) {
@@ -428,6 +489,23 @@ export class TicketsService {
         resultado.refinanciacionDeshecha = true;
       }
 
+      // 🛍️ Pedido web: vuelve a pendientes (si sigue finalizado por ESTE cobro)
+      if (pedidoWebId) {
+        const marcaAnulado = (c: any) => ({ ...(c || {}), anulado: true, anuladoEn: new Date().toISOString(), motivoAnulacion: motivo.trim(), anuladoPor: usuario });
+        const fin: any = pedidoFinSnap?.exists() ? pedidoFinSnap.data() : null;
+        const pend: any = pedidoPendSnap?.exists() ? pedidoPendSnap.data() : null;
+        if (fin && fin.cobroDespacho?.ventaId === venta.id && !pend) {
+          tx.set(pedidoPendRef!, { ...fin, estado: 'Pendiente', cobroDespacho: marcaAnulado(fin.cobroDespacho) });
+          tx.delete(pedidoFinRef!);
+          resultado.pedidoWeb = { nroPedido: fin.nroPedido ?? venta.pedido?.nroPedido ?? '?', volvioAPendientes: true };
+        } else if (pend && pend.cobroDespacho?.ventaId === venta.id) {
+          tx.update(pedidoPendRef!, { cobroDespacho: marcaAnulado(pend.cobroDespacho) });
+          resultado.pedidoWeb = { nroPedido: pend.nroPedido ?? venta.pedido?.nroPedido ?? '?', volvioAPendientes: true };
+        } else {
+          resultado.pedidoWeb = { nroPedido: venta.pedido?.nroPedido ?? '?', volvioAPendientes: false };
+        }
+      }
+
       if (lecturaCuota) {
         this.creditos.escribirAnulacion(tx, lecturaCuota, motivo.trim(), usuario);
         resultado.cuotasRevertidas = (lecturaCuota.pago.aplicaciones || []).map((a: any) => a.numero).join(', ');
@@ -436,6 +514,15 @@ export class TicketsService {
       if (lecturaCuenta) {
         this.cuentas.escribirAnulacion(tx, lecturaCuenta, venta.id, motivo.trim(), usuario);
         resultado.cuentaCorriente = { tipo: lecturaCuenta.tipo, cliente: lecturaCuenta.nombreCliente, importe: lecturaCuenta.importe };
+      }
+
+      if (lecturaSaldos) {
+        resultado.saldosFavor = this.saldos.escribirAnulacion(tx, lecturaSaldos, { ...actual, id: venta.id }, motivo.trim(), usuario);
+        // Las señas reservadas vuelven a "reservado": el aviso de "volvió a estar a la venta" no aplica
+        for (const [id] of reservasAVolver) {
+          const l = lecturasEquipos.find(x => x.item.equipoId === id);
+          if (l) resultado.saldosFavor.push(`${l.item.nombre} volvió a quedar reservado por su seña.`);
+        }
       }
 
       this.auditoria.registrarEnTransaccion(tx, registro);
@@ -920,9 +1007,20 @@ export class TicketsService {
 
     // ↩ Nota de devolución: los importes se guardan negativos; en el papel van en positivo
     const esDevolucion = venta.tipoVenta === 'devolucion';
-    const subtotal = esDevolucion ? Math.abs(Number(venta.subtotal) || 0) : Number(venta.subtotal ?? venta.total) || 0;
-    const totalFinal = esDevolucion ? Math.abs(Number(venta.total) || 0) : Number(venta.total) || 0;
-    const descuentoTotal = esDevolucion ? 0 : subtotal - totalFinal;
+    // 💚 Seña (comprobante) y devolución de seña (importes negativos)
+    const esSena = venta.tipoVenta === 'sena';
+    const esDevolSena = venta.tipoVenta === 'devolucionsena';
+    const negativo = esDevolucion || esDevolSena;
+    const subtotal = negativo ? Math.abs(Number(venta.subtotal) || 0) : Number(venta.subtotal ?? venta.total) || 0;
+    const totalFinal = negativo ? Math.abs(Number(venta.total) || 0) : Number(venta.total) || 0;
+    const descuentoTotal = negativo ? 0 : subtotal - totalFinal;
+    // 💵 Equivalente en dólares, al dólar con que se hizo la compra:
+    //    el de la venta si lo guardó → el de los equipos en USD → el de la empresa (ventas viejas)
+    const dolarEquipoVenta = (venta.items || []).map((i: any) => Number(i?.equipo?.cotizacionDolar) || 0).find((d: number) => d > 1) || 0;
+    const dolarTicket = Number(venta.dolar) > 1 ? Number(venta.dolar) : dolarEquipoVenta > 1 ? dolarEquipoVenta : this.dolar;
+    const lineaDolares = dolarTicket > 0 && totalFinal > 0
+      ? `<p class="total" style="margin-top:0">US$ ${(totalFinal / dolarTicket).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>`
+      : '';
     // Ticket con devoluciones: cuánto se devolvió de cada renglón
     const devueltoRenglon = devolucionesVigentes(venta).reduce((m, d) => {
       (d.items || []).forEach(it => m.set(Number(it.indice), (m.get(Number(it.indice)) || 0) + (Number(it.cantidad) || 0)));
@@ -945,11 +1043,16 @@ export class TicketsService {
       const n = (venta.cuotaCredito?.seleccion || []).length;
       lineasDescuento.push(`Descuento${n > 1 ? ` por pagar ${n} cuotas` : ' en las cuotas'}: -${$(venta.descuentoCuotas)}`);
     }
+    if (venta.descuentoPedido > 0) {
+      const origen = [venta.pedido?.cupon ? `cupón ${esc(venta.pedido.cupon)}` : '', venta.pedido?.puntosUsados > 0 ? `${venta.pedido.puntosUsados} puntos` : '']
+        .filter(Boolean).join(' · ');
+      lineasDescuento.push(`Descuentos del pedido web${origen ? ` (${origen})` : ''}: -${$(venta.descuentoPedido)}`);
+    }
     if (venta.descuentoEquipos > 0) {
       lineasDescuento.push(`Descuento equipos (${venta.porcentajeDescuentoEquipos}%): -${$(venta.descuentoEquipos)}`);
     }
     const pagos: any[] = (Array.isArray(venta.pagos) && venta.pagos.length ? venta.pagos : [])
-      .map((p: any) => esDevolucion ? { ...p, monto: Math.abs(Number(p.monto) || 0) } : p);
+      .map((p: any) => negativo ? { ...p, monto: Math.abs(Number(p.monto) || 0) } : p);
     if (pagos.length) {
       // Descuento de cada medio (si pagó con varios, cada parte lleva el suyo)
       pagos.filter(p => Number(p.descuento) > 0).forEach(p => lineasDescuento.push(
@@ -994,18 +1097,20 @@ export class TicketsService {
         <p style="margin-top:28px;border-top:1px solid #000;text-align:center">Firma y aclaración del cliente</p>`;
     const aCuenta = aCuentaDeVenta(venta);
     const cc = venta.cuentaCorriente || null;
+    // 💚 Saldo negativo = a favor del cliente
+    const sc = (n: any) => Number(n) < -0.004 ? `${$(-Number(n))} a su favor` : $(n);
     const bloqueCuenta = anulada ? '' : esCobroCuenta && cc
       ? `${(cc.aplicaciones || []).length ? `<p><strong>Pago imputado a:</strong></p>
           <table class="pagos"><tbody>${(cc.aplicaciones || []).map((a: any) =>
             `<tr><td>Ticket ${a.nroTicket ? String(a.nroTicket).padStart(8, '0') : 'S/N'} (${new Date(a.fecha).toLocaleDateString('es-AR')})` +
             `${Number(a.pendienteNuevo) > 0 ? `<br><small>queda ${$(a.pendienteNuevo)}</small>` : '<br><small>cancelado</small>'}</td>` +
             `<td class="der">${$(a.importe)}</td></tr>`).join('')}</tbody></table>` : ''}
-        <p style="text-align:right">Saldo anterior: ${$(cc.saldoAnterior)}</p>
-        <p style="text-align:right"><strong>Saldo de su cuenta: ${$(cc.saldoPosterior)}</strong></p>`
+        <p style="text-align:right">Saldo anterior: ${sc(cc.saldoAnterior)}</p>
+        <p style="text-align:right"><strong>Saldo de su cuenta: ${sc(cc.saldoPosterior)}</strong></p>`
       : aCuenta > 0
         ? `<p style="text-align:right"><strong>A cuenta corriente: ${$(aCuenta)}</strong></p>
-          ${cc ? `<p style="text-align:right">Saldo anterior: ${$(cc.saldoAnterior)}</p>
-          <p style="text-align:right"><strong>Saldo de su cuenta: ${$(cc.saldoPosterior)}</strong></p>` : ''}
+          ${cc ? `<p style="text-align:right">Saldo anterior: ${sc(cc.saldoAnterior)}</p>
+          <p style="text-align:right"><strong>Saldo de su cuenta: ${sc(cc.saldoPosterior)}</strong></p>` : ''}
           <p style="margin-top:28px;border-top:1px solid #000;text-align:center">Firma y aclaración del cliente</p>`
         : '';
 
@@ -1049,8 +1154,42 @@ export class TicketsService {
           const [a, m, d] = String(prox.hasta).split('-');
           return `<p style="text-align:right">Próxima cuota: Nº ${prox.numero}, vence el ${d}/${m}/${a}</p>`;
         })()}`;
-    const bloqueCanje = venta.canje && !cr && !anulada
-      ? `<p><small>Plan canje: ${esc(venta.canje.detalle)}</small></p>` : '';
+    // 💚 Señas y notas de crédito
+    const nro6 = (n: any) => n ? String(n).padStart(6, '0') : 'S/N';
+    const sf = venta.saldoFavor || null;
+    const usados: any[] = Array.isArray(venta.saldosFavor) ? venta.saldosFavor : [];
+    const nc = venta.canje?.diferencia?.medio === 'notacredito' ? venta.canje.diferencia.notaCredito || null : null;
+    const bloqueSaldos = anulada ? '' : [
+      esSena && sf ? `<div class="titulo-bloque">SEÑA Nº ${nro6(sf.numero)}</div>
+        <p><strong>Para:</strong> ${esc(sf.detalle)}</p>
+        ${sf.moneda === 'USD' && Number(sf.montoOriginal) > 0 ? `<p><small>US$ ${Number(sf.montoOriginal).toLocaleString('es-AR')} × ${$(sf.cotizacion)}</small></p>` : ''}
+        <p style="font-size:11px">La seña no vence. Se descuenta del precio al retirar el equipo. Conserve este comprobante.</p>` : '',
+      esDevolSena && sf ? `<p>Se devolvió la seña Nº ${nro6(sf.numero)}${sf.detalle ? ` (${esc(sf.detalle)})` : ''}.</p>` : '',
+      usados.length ? `<p><strong>Señas / notas de crédito usadas:</strong></p>
+        <table class="pagos"><tbody>${usados.map((u: any) =>
+          `<tr><td>${u.tipo === 'sena' ? 'Seña' : 'Nota de crédito'} Nº ${nro6(u.numero)}` +
+          `${Number(u.saldoPosterior) > 0.004 ? `<br><small>le quedan ${$(u.saldoPosterior)}</small>` : ''}</td>` +
+          `<td class="der">${$(u.importe)}</td></tr>`).join('')}</tbody></table>` : '',
+      nc ? `<div class="titulo-bloque">NOTA DE CRÉDITO Nº ${nro6(nc.numero)}</div>
+        <p>A favor de ${esc(venta.cliente?.nombre || '')}: <strong>${$(venta.canje.diferencia.monto)}</strong></p>
+        <p style="font-size:11px">Diferencia del plan canje. Se usa en próximas compras en el local. No se cambia por dinero.</p>` : ''
+    ].join('');
+    const difCanje = Number(venta.canje?.diferencia?.monto) || 0;
+    const medioDif: { [m: string]: string } = {
+      efectivo: 'efectivo', transferencia: 'transferencia',
+      cuentacorriente: 'queda a favor en su cuenta corriente',
+      notacredito: `nota de crédito${venta.canje?.diferencia?.notaCredito?.numero ? ` Nº ${venta.canje.diferencia.notaCredito.numero}` : ''}`
+    };
+    const canjeUsd = venta.canje?.moneda === 'USD' && Number(venta.canje?.montoOriginal) > 0
+      ? ` (US$ ${Number(venta.canje.montoOriginal).toLocaleString('es-AR')} × ${$(venta.canje.cotizacion)})` : '';
+    const bloqueCanje = venta.canje && !anulada
+      ? (cr ? '' : `<p><small>Plan canje: ${esc(venta.canje.detalle)}</small></p>`) +
+        (canjeUsd ? `<p><small>Equipo tomado en ${$(venta.canje.monto)}${canjeUsd}</small></p>` : '') +
+        (difCanje > 0 && !cr
+          ? `<p><small>${canjeUsd ? '' : `Equipo tomado en ${$(venta.canje.monto)}. `}Diferencia a favor del cliente: <strong>${$(difCanje)}</strong> ` +
+            `(${medioDif[venta.canje.diferencia.medio] || 'efectivo'})</small></p>`
+          : '')
+      : '';
 
     return `
 <html>
@@ -1089,7 +1228,7 @@ export class TicketsService {
   <h2>${tituloEmpresa}</h2>
   <h3>WhatsApp: ${wspTexto}</h3>
 
-  <h2>${esDevolucion ? '↩ Nota de devolución' : esRefinanciacion ? '🔁 Refinanciación' : `🧾 ${esPago ? 'Comprobante de pago' : 'Comprobante de compra'}`}</h2>
+  <h2>${esDevolucion ? '↩ Nota de devolución' : esDevolSena ? '↩ Devolución de seña' : esSena ? '💚 Comprobante de seña' : esRefinanciacion ? '🔁 Refinanciación' : `🧾 ${esPago ? 'Comprobante de pago' : 'Comprobante de compra'}`}</h2>
   <div class="nro">Ticket Nº ${this.numeroFormateado(venta)}</div>
 
   ${anulada ? `<div class="anulado">ANULADO</div>
@@ -1099,23 +1238,25 @@ export class TicketsService {
   <p><strong>Fecha:</strong> ${new Date(venta.fecha).toLocaleString('es-AR')}</p>
   ${esDevolucion ? `<p><strong>Devolución del ticket:</strong> Nº ${String(venta.ventaOriginal?.nroTicket ?? '').padStart(8, '0')}${venta.ventaOriginal?.fecha ? ` (${new Date(venta.ventaOriginal.fecha).toLocaleDateString('es-AR')})` : ''}</p>
     <p><strong>Motivo:</strong> ${esc(venta.motivoDevolucion)}</p>` : ''}
-  <p><strong>${esDevolucion ? 'Se devuelve con' : 'Método de pago'}:</strong> ${textoMetodo}</p>
+  <p><strong>${negativo ? 'Se devuelve con' : 'Método de pago'}:</strong> ${textoMetodo}</p>
   ${venta.cajero
       ? `<p><strong>Atendió:</strong> ${esc([venta.cajero.nombre, venta.cajero.apellido].filter(Boolean).join(' '))}</p>`
       : (venta.usuario ? `<p><strong>Atendió:</strong> ${esc(venta.usuario.nombre || venta.usuario.usuario)}</p>` : '')}
-  ${venta.cliente ? `<p><strong>Cliente:</strong> ${esc(venta.cliente.nombre)}${venta.cliente.dni ? ` (DNI: ${esc(venta.cliente.dni)})` : ''}</p>` : ''}
+  ${venta.cliente ? `<p><strong>Cliente:</strong> ${esc(venta.cliente.nombre)}${venta.cliente.dni ? ` (DNI: ${esc(venta.cliente.dni)})` : ''}</p>`
+    : (esSena || esDevolSena) && venta.saldoFavor?.nombre ? `<p><strong>A nombre de:</strong> ${esc(venta.saldoFavor.nombre)}${venta.saldoFavor.telefono ? ` · Tel. ${esc(venta.saldoFavor.telefono)}` : ''}</p>` : ''}
   ${venta.tipoVenta === 'reparacion' && ordenesDeVenta(venta).length <= 1 ? `<p><strong>Orden de reparación:</strong> #${esc(venta.orden?.numeroOrden)} · ${esc(venta.orden?.equipo)}${venta.orden?.imei ? ` (IMEI ${esc(venta.orden.imei)})` : ''}</p>` : ''}
   ${venta.tipoVenta === 'reparacion' && ordenesDeVenta(venta).length > 1 ? `<p><strong>Órdenes de reparación:</strong> ${esc(textoOrdenes(venta))}</p>` : ''}
+  ${venta.tipoVenta === 'pedidoweb' ? `<p><strong>Pedido web:</strong> #${esc(venta.pedido?.nroPedido ?? '')}${venta.pedido?.entrega ? ` · ${esc(venta.pedido.entrega)}` : ''}</p>` : ''}
 
   <table>
     <thead><tr><th>Producto</th><th>Cant.</th><th>Precio</th><th>Subtotal</th></tr></thead>
     <tbody>
       ${(venta.items || []).map((item: any, indice: number) => `
         <tr>
-          <td>${esc(item.nombre)}${devueltoRenglon.get(indice) ? `<br><small><strong>Devuelto: ${devueltoRenglon.get(indice)}</strong></small>` : ''}${item.modelo ? `<br><small>Modelo: ${esc(item.modelo)}</small>` : ''}${nombreColor(item.color) ? `<br><small>Color: ${esc(nombreColor(item.color))}</small>` : ''}${item.tipo === 'equipo' && item.equipo ? `<br><small>IMEI: ${esc(item.equipo.imei)}</small><br><small>${esc([item.equipo.condicion === 'nuevo' ? 'Nuevo' : 'Usado', item.equipo.color, item.equipo.grado ? 'Grado ' + item.equipo.grado : '', 'Batería ' + item.equipo.bateria + '%'].filter(Boolean).join(' · '))}</small>` : ''}</td>
+          <td>${esc(item.nombre)}${item.agregadoEnLocal ? ' <small>(agregado al retirar)</small>' : ''}${devueltoRenglon.get(indice) ? `<br><small><strong>Devuelto: ${devueltoRenglon.get(indice)}</strong></small>` : ''}${item.modelo ? `<br><small>Modelo: ${esc(item.modelo)}</small>` : ''}${nombreColor(item.color) ? `<br><small>Color: ${esc(nombreColor(item.color))}</small>` : ''}${item.tipo === 'equipo' && item.equipo ? `<br><small>IMEI: ${esc(item.equipo.imei)}</small><br><small>${esc([item.equipo.condicion === 'nuevo' ? 'Nuevo' : 'Usado', item.equipo.color, item.equipo.grado ? 'Grado ' + item.equipo.grado : '', 'Batería ' + item.equipo.bateria + '%'].filter(Boolean).join(' · '))}</small>` : ''}</td>
           <td>${esDevolucion ? Math.abs(Number(item.cantidad) || 0) : item.cantidad}</td>
-          <td class="der">${$(item.precioUnitario)}</td>
-          <td class="der">${$(esDevolucion ? Math.abs(Number(item.subtotal) || 0) : item.subtotal)}</td>
+          <td class="der">${$(negativo ? Math.abs(Number(item.precioUnitario) || 0) : item.precioUnitario)}</td>
+          <td class="der">${$(negativo ? Math.abs(Number(item.subtotal) || 0) : item.subtotal)}</td>
         </tr>`).join('')}
     </tbody>
   </table>
@@ -1126,7 +1267,8 @@ export class TicketsService {
     <p>Descuento total: ${$(descuentoTotal)}</p>
   ` : ''}
 
-  <p class="total">${esRefinanciacion ? 'ENTREGA' : esDevolucion ? 'TOTAL DEVUELTO' : venta.tipoVenta === 'reparacion' || esPago ? 'TOTAL COBRADO' : cr ? 'TOTAL FINANCIADO' : 'TOTAL FINAL'}: ${$(totalFinal)}</p>
+  <p class="total">${esRefinanciacion ? 'ENTREGA' : negativo ? 'TOTAL DEVUELTO' : esSena ? 'SEÑA' : venta.tipoVenta === 'reparacion' || esPago ? 'TOTAL COBRADO' : cr ? 'TOTAL FINANCIADO' : 'TOTAL FINAL'}: ${$(totalFinal)}</p>
+  ${lineaDolares}
   ${bloqueDevoluciones}
   ${detallePagos ? `<p><strong>Forma de pago:</strong></p>${detallePagos}` : ''}
   ${Number(venta.efectivoRecibido) > 0 && !anulada ? `
@@ -1141,13 +1283,14 @@ export class TicketsService {
         : `<p style="text-align:right"><strong>${ordenesDeVenta(venta).length > 1 ? 'Reparaciones totalmente pagas' : 'Reparación totalmente paga'}</strong></p>`)
     : ''}
   ${bloqueCuenta}
+  ${bloqueSaldos}
   ${bloqueCanje}
   ${bloqueCredito}
   ${bloqueRefinanciacion}
   ${bloqueCuota}
   ${venta.puntosGanados > 0 && !anulada ? `<p>Puntos sumados en esta compra: ${venta.puntosGanados}</p>` : ''}
 
-  <h2>${esDevolucion ? 'Devolución registrada' : esPago ? '¡Gracias por su pago! 🙌' : '¡Gracias por su compra! 🙌'}</h2>
+  <h2>${negativo ? 'Devolución registrada' : esSena ? '¡Gracias por su seña! 🙌' : esPago ? '¡Gracias por su pago! 🙌' : '¡Gracias por su compra! 🙌'}</h2>
   <h3>https://jcexclusivo.com.ar/</h3>
 
   ${modo === 'imprimir' ? '<script>window.onload = function () { window.print(); };</script>' : ''}

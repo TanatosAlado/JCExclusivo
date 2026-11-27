@@ -52,6 +52,9 @@ export interface MovimientoCaja {
   /** Pago entre el local y el taller (se anula desde Gestiones → Cuenta Local – Taller, no desde la caja) */
   interno?: boolean;
   cuentaInterna?: { cuentaId: string; pagoId: string } | null;
+  /** 💵 Retiro automático al cobrar equipos en efectivo (se anula solo si se anula el ticket) */
+  automatico?: boolean;
+  venta?: { ventaId: string; nroTicket: number | null } | null;
 }
 
 /** Error de negocio con mensaje para mostrar */
@@ -151,6 +154,9 @@ export class MovimientosCajaService {
       throw new MovimientoCajaError('No se pudo identificar al usuario. Volvé a iniciar sesión.');
     }
     if (!mov.id) return;
+    if (mov.automatico) {
+      throw new MovimientoCajaError('Este retiro se generó solo al cobrar un equipo en efectivo. Se anula anulando el ticket de la venta.');
+    }
     if (!motivo || motivo.trim().length < 3) {
       throw new MovimientoCajaError('Ingresá el motivo de la anulación.');
     }

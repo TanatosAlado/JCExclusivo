@@ -32,11 +32,12 @@
      <button
     mat-raised-button
     color="primary"
+    type="button"
     (click)="guardar()"
-    [disabled]="formAltaMarquesina.invalid">
-    Guardar
+    [disabled]="formAltaMarquesina.invalid || guardando">
+    {{ guardando ? 'Guardando…' : 'Guardar' }}
   </button>
-  <button mat-button (click)="cancelar()">Cancelar</button>
+  <button mat-button type="button" (click)="cancelar()" [disabled]="guardando">Cancelar</button>
  
 </mat-dialog-actions>
 

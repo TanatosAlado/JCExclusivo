@@ -6,6 +6,14 @@
  * No lleva cupón ni puntos (ni suma puntos).
  */
 
+/**
+ * Cómo se muestra el precio de los equipos en la tienda.
+ *  true  → el precio principal es en DÓLARES (US$), sin el equivalente en pesos.
+ *  false → el precio principal es en pesos y debajo el valor en US$.
+ * (Los equipos cargados en pesos se muestran siempre en pesos.)
+ */
+export const PRECIO_EQUIPOS_EN_DOLARES = true;
+
 export const PREFIJO_UID_EQUIPO = 'equipo-';
 
 /**

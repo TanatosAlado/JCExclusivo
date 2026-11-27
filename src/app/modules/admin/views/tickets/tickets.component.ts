@@ -243,6 +243,8 @@ export class TicketsComponent implements OnInit, AfterViewInit, OnDestroy {
                  (Number(t.total) > 0 ? ' La entrega no vuelve sola a la caja.' : '')
                : t.tipoVenta === 'devolucion'
                ? 'Es una nota de devolución: los productos vuelven a salir del stock, la devolución se saca del ticket original y, si se descontó de la cuenta corriente, la deuda vuelve. La plata que se le devolvió al cliente no vuelve sola a la caja.'
+               : t.tipoVenta === 'sena'
+               ? 'Es una seña: se anula (solo si no se usó) y, si reservaba un equipo usado, el equipo vuelve a estar disponible. Si el cliente desiste, mejor cancelala desde Despacho → Señas.'
                : t.tipoVenta === 'reparacion'
                ? 'Es un cobro de reparación: se descuenta de la orden y el saldo vuelve a quedar pendiente.'
                : t.tipoVenta === 'cobrocuenta'
@@ -278,13 +280,20 @@ export class TicketsComponent implements OnInit, AfterViewInit, OnDestroy {
         avisos.push(`✔ Se descontaron ${this.moneda(res.cuentaCorriente.importe)} de la cuenta corriente de ${res.cuentaCorriente.cliente}`);
       }
       if (res.cuentaCorriente?.tipo === 'pago') {
-        avisos.push(`✔ La deuda de ${res.cuentaCorriente.cliente} volvió a aumentar ${this.moneda(res.cuentaCorriente.importe)} (el cobro quedó sin efecto)`);
+        avisos.push(`✔ La cuenta corriente de ${res.cuentaCorriente.cliente} volvió a sumar ${this.moneda(res.cuentaCorriente.importe)} (el pago quedó sin efecto)`);
       }
       if (res.creditoAnulado) avisos.push('✔ El crédito de la casa de este ticket quedó anulado');
       if (res.canjeDevuelto) avisos.push(`✔ El equipo del plan canje (${res.canjeDevuelto}) se dio de baja: hay que devolvérselo al cliente`);
       if (res.refinanciacionDeshecha) avisos.push('✔ La refinanciación se deshizo: el crédito anterior volvió a quedar vigente');
+      for (const t2 of res.saldosFavor || []) avisos.push(`✔ ${t2}`);
       if (res.cuotasRevertidas) avisos.push(`✔ Las cuotas ${res.cuotasRevertidas} del crédito de ${t.cliente?.nombre || 'el cliente'} volvieron a quedar pendientes`);
+      if (res.pedidoWeb) avisos.push(res.pedidoWeb.volvioAPendientes
+        ? `✔ El pedido web #${res.pedidoWeb.nroPedido} volvió a <strong>Pedidos Pendientes</strong> (el stock sigue reservado para el pedido)`
+        : `⚠ El pedido web #${res.pedidoWeb.nroPedido} ya no estaba en Pedidos Finalizados: revisalo a mano en Pedidos`);
       if (res.ordenReparacion) avisos.push(`✔ Se descontó el cobro de ${String(res.ordenReparacion).includes(',') ? 'las órdenes' : 'la orden'} de reparación #${res.ordenReparacion} (el saldo vuelve a quedar pendiente)`);
+      if (res.retiroAnulado) {
+        avisos.push(`✔ Se anuló el retiro automático del equipo (${this.moneda(res.retiroAnulado)}): esa plata tiene que volver a la caja para devolvérsela al cliente`);
+      }
       const efectivo = efectivoDeVenta(t);
       if (res.cajaCerrada && efectivo > 0) {
         avisos.push(`⚠ La caja de este ticket ya está cerrada. Si devolviste el efectivo (${this.moneda(efectivo)}), registralo como ` +

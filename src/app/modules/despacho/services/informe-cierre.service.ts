@@ -98,12 +98,16 @@ export class InformeCierreService {
     <tr><td>Efectivo</td><td class="der">${$(m.efectivo)}</td></tr>
     <tr><td>Tarjeta</td><td class="der">${$(m.tarjeta)}</td></tr>
     <tr><td>Transferencia / QR</td><td class="der">${$(m.transferencia)}</td></tr>
+    ${m.mercadopago ? `<tr><td>Mercado Pago (pedidos web)</td><td class="der">${$(m.mercadopago)}</td></tr>` : ''}
     ${m.otros ? `<tr><td>Otros</td><td class="der">${$(m.otros)}</td></tr>` : ''}
     ${m.cuentacorriente ? `<tr><td>A cuenta corriente (no ingresa)</td><td class="der">${$(m.cuentacorriente)}</td></tr>` : ''}
     ${m.creditocasa ? `<tr><td>Crédito de la casa (no ingresa)</td><td class="der">${$(m.creditocasa)}</td></tr>` : ''}
     ${m.canje ? `<tr><td>Plan canje (equipos, no ingresa)</td><td class="der">${$(m.canje)}</td></tr>` : ''}
+    ${m.saldofavor ? `<tr><td>Señas / notas de crédito usadas (no ingresa)</td><td class="der">${$(m.saldofavor)}</td></tr>` : ''}
     <tr class="total"><td>Total vendido</td><td class="der">${$(r.totalVendido)}</td></tr>
     ${r.cobrosCuentaCorriente ? `<tr><td>Cobros de cuentas corrientes<br><small>(incluidos en los medios de arriba)</small></td><td class="der">${$(r.cobrosCuentaCorriente)}</td></tr>` : ''}
+    ${r.senas?.cantidad ? `<tr><td>Señas cobradas (${r.senas.cantidad})<br><small>(incluidas en los medios de arriba)</small></td><td class="der">${$(r.senas.cobradas)}</td></tr>` : ''}
+    ${r.senas?.cantidadDevueltas ? `<tr><td>Señas devueltas (${r.senas.cantidadDevueltas})<br><small>(ya descontadas de los medios de arriba)</small></td><td class="der">-${$(r.senas.devueltas)}</td></tr>` : ''}
   </table>
 
   <h2>Efectivo en caja</h2>
@@ -112,6 +116,9 @@ export class InformeCierreService {
     <tr><td>+ Ventas y cobros en efectivo</td><td class="der">${$(m.efectivo)}</td></tr>
     ${mv.ingresos ? `<tr><td>+ Ingresos de efectivo</td><td class="der">${$(mv.ingresos)}</td></tr>` : ''}
     ${mv.retiros ? `<tr><td>− Retiros de efectivo</td><td class="der">${$(mv.retiros)}</td></tr>` : ''}
+    ${r.pagosCanje?.efectivo ? `<tr><td>− Pagado a clientes por plan canje</td><td class="der">${$(r.pagosCanje.efectivo)}</td></tr>` : ''}
+    ${r.pagosCanje?.transferencia ? `<tr><td>Plan canje pagado por transferencia (no sale de la caja)</td><td class="der">${$(r.pagosCanje.transferencia)}</td></tr>` : ''}
+    ${r.pagosCanje?.aFavor ? `<tr><td>Plan canje dejado a favor del cliente (no sale de la caja)</td><td class="der">${$(r.pagosCanje.aFavor)}</td></tr>` : ''}
     ${mv.gastos ? `<tr><td>− Gastos</td><td class="der">${$(mv.gastos)}</td></tr>` : ''}
     ${mv.proveedores ? `<tr><td>− Pagos a proveedores</td><td class="der">${$(mv.proveedores)}</td></tr>` : ''}
     ${mv.depositos ? `<tr><td>− Depósitos bancarios</td><td class="der">${$(mv.depositos)}</td></tr>` : ''}

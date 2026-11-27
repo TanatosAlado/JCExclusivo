@@ -1,13 +1,11 @@
-<div class="product-item bg-light mb-4" [class.sin-stock]="!tieneStockDisponible()">
-    <!-- 🖼 Imagen principal -->
-    <div class="product-img position-relative overflow-hidden">
-        <div
-            class="stock-ribbon"
-            *ngIf="!tieneStockDisponible()">
-            SIN STOCK
-        </div>
-        <img class="img-fluid w-100" [src]="fotoActual" [alt]="producto.descripcion"
-            [class.clickeable]="fotos.length" (click)="abrirGaleria()" loading="lazy" />
+<div class="card-producto" [class.sin-stock]="!tieneStockDisponible()">
+
+    <!-- 🖼 Foto (tocándola se abre el detalle) -->
+    <div class="card-img" (click)="verDetalle(producto)" (appDeslizar)="cambiarFoto($event)" [title]="'Ver ' + producto.descripcion">
+        <span class="chip-sin-stock" *ngIf="!tieneStockDisponible()">Sin stock</span>
+        <span class="chip-oferta" *ngIf="!esMayorista && producto.oferta && tieneStockDisponible()">Oferta</span>
+
+        <img [appMiniatura]="fotoActual" [alt]="producto.descripcion" loading="lazy" />
 
         <!-- 📷 Varias fotos: flechas y puntitos -->
         <ng-container *ngIf="fotos.length > 1">
@@ -18,95 +16,79 @@
                     (click)="irAFoto(i, $event)" [attr.aria-label]="'Foto ' + (i + 1)"></button>
             </div>
         </ng-container>
-
-<div class="product-action">
-  <!-- Mostrar botón de carrito solo si no tiene variantes -->
-    <a
-        *ngIf="producto.tipoVariantes === 'none' && !sinStock;
-            else carritoDeshabilitado"
-        (click)="agregarCarrito(producto)"
-        title="Agregar al carrito">
-
-        <i class="fa fa-shopping-cart"></i>
-
-    </a>
-
-  <!-- Template para carrito deshabilitado (mismo ícono pero gris y con tooltip) -->
-    <ng-template #carritoDeshabilitado>
-        <a
-            class="disabled"
-            [title]="
-                sinStock
-                ? 'Producto sin stock'
-                : 'Producto con variantes. Abrí el detalle para seleccionar la variante'
-            ">
-            <i class="fa fa-shopping-cart"></i>
-        </a>
-    </ng-template>
-
-  <!-- Lupa / Ver detalle (si tiene variantes mostramos tooltip que lo indique) -->
-  <a (click)="verDetalle(producto)"
-     [title]="producto.tipoVariantes && producto.tipoVariantes !== 'none' 
-               ? 'Este producto tiene variantes. Abrí el detalle para elegir modelo/color.' 
-               : 'Ver detalle del producto'">
-    <i class="fa fa-search"></i>
-  </a>
-</div>
     </div>
 
-    <!-- 🧾 Info del producto -->
-    <div class="text-center py-4">
-        <!-- Descripción -->
+    <!-- 🧾 Info -->
+    <div class="card-cuerpo">
+        <span class="card-marca" *ngIf="producto.marca">{{ producto.marca }}</span>
+
         <!-- Hasta 2 líneas; el nombre completo se ve al pasar el mouse -->
-        <a (click)="verDetalle(producto)" class="h6 text-decoration-none nombre-producto"
-           [title]="producto.descripcion">
+        <a (click)="verDetalle(producto)" class="nombre-producto" [title]="producto.descripcion">
             {{ producto.descripcion }}
         </a>
 
         <!-- 🔹 Precios -->
-        <ng-container *ngIf="esMayorista; else vistaMinorista">
-        <div class="d-flex align-items-center justify-content-center mt-2">
-            <h5>
-            {{ getPrecioMayoristaPesos() | currency:'ARS':'symbol':'1.2-2' }}
-            </h5>
-        </div>
-        </ng-container>
-
-        <ng-template #vistaMinorista>
-            <div class="d-flex align-items-center justify-content-center mt-2">
-                <!-- Si está en oferta -->
+        <div class="card-precios">
+            <ng-container *ngIf="esMayorista; else vistaMinorista">
+                <span class="precio">{{ getPrecioMayoristaPesos() | currency:'ARS':'symbol':'1.2-2' }}</span>
+            </ng-container>
+            <ng-template #vistaMinorista>
                 <ng-container *ngIf="selectedVariante?.oferta || producto.oferta; else sinOferta">
-                    <h5>
-                        {{
-                        (selectedVariante?.precioOferta || producto.precioOferta)
-                        | currency
-                        }}
-                    </h5>
-                    <h6 class="text-muted ms-2">
-                        <del>{{
-                            (selectedVariante?.precioMinorista || producto.precioMinorista)
-                            | currency
-                            }}</del>
-                    </h6>
+                    <span class="precio oferta">{{ (selectedVariante?.precioOferta || producto.precioOferta) | currency }}</span>
+                    <del class="precio-anterior">{{ (selectedVariante?.precioMinorista || producto.precioMinorista) | currency }}</del>
                 </ng-container>
-
-                <!-- Si no está en oferta -->
                 <ng-template #sinOferta>
-                    <h5>
-                        {{
-                        (selectedVariante?.precioMinorista ||
-                        producto.precioMinorista) | currency
-                        }}
-                    </h5>
+                    <span class="precio">{{ (selectedVariante?.precioMinorista || producto.precioMinorista) | currency }}</span>
                 </ng-template>
-            </div>
+            </ng-template>
+        </div>
+        <div class="precio-cuotas" *ngIf="!esMayorista && cuotaMinorista() > 0">
+            <strong>{{ cuotasSinInteres }} cuotas sin interés</strong> de {{ cuotaMinorista() | currency }}
+        </div>
+        <div class="precio-medio" *ngIf="precioEfectivo() > 0">
+            <strong>Efectivo −{{ porcentajeEfectivo }}%:</strong> {{ precioEfectivo() | currency }}
+        </div>
+        <div class="precio-medio" *ngIf="precioTransferencia() > 0">
+            <strong>Transferencia −{{ porcentajeTransferencia }}%:</strong> {{ precioTransferencia() | currency }}
+        </div>
+        <div class="precio-secundario" *ngIf="!esMayorista && producto.precioSinImpuestos">
+            Sin impuestos nacionales: {{ producto.precioSinImpuestos | currency }}
+        </div>
 
-            <div class="precio-secundario text-muted">
-                Precio sin impuestos nacionales:
-                {{ producto.precioSinImpuestos | currency }}
-            </div>
-        </ng-template>
+        <!-- 🛒 Acciones -->
+        <div class="card-acciones">
+            <!-- Con variantes: se elige en el detalle -->
+            <ng-container *ngIf="tieneVariantes; else simple">
+                <button *ngIf="tieneStockDisponible(); else avisarVariantes" type="button" class="btn-opciones"
+                    (click)="verDetalle(producto)">{{ tieneFamiliasColor ? 'Elegir color' : 'Ver opciones' }}</button>
+                <ng-template #avisarVariantes>
+                    <button type="button" class="btn-avisame" (click)="avisame()" title="Te avisamos por WhatsApp cuando vuelva a entrar">
+                        <i class="fas fa-bell"></i> Avisame
+                    </button>
+                </ng-template>
+            </ng-container>
 
+            <!-- Sin variantes: cantidad + agregar -->
+            <ng-template #simple>
+                <ng-container *ngIf="!sinStock; else agotado">
+                    <div class="cantidad">
+                        <button type="button" (click)="restarCantidad()" [disabled]="cantidad <= 1" aria-label="Restar">−</button>
+                        <span aria-live="polite">{{ cantidad }}</span>
+                        <button type="button" (click)="sumarCantidad()" [disabled]="cantidad >= limiteCompra" aria-label="Sumar">+</button>
+                    </div>
+                    <button type="button" class="btn-agregar" (click)="agregarCarrito(producto)"
+                        [disabled]="loadingCarrito[producto.id]" title="Agregar al carrito">
+                        <span *ngIf="loadingCarrito[producto.id]" class="spinner-border spinner-border-sm"></span>
+                        <ng-container *ngIf="!loadingCarrito[producto.id]"><i class="fa fa-shopping-cart"></i> Agregar</ng-container>
+                    </button>
+                </ng-container>
+                <ng-template #agotado>
+                    <button type="button" class="btn-avisame" (click)="avisame()" title="Te avisamos por WhatsApp cuando vuelva a entrar">
+                        <i class="fas fa-bell"></i> Avisame
+                    </button>
+                </ng-template>
+            </ng-template>
+        </div>
     </div>
 </div>
 

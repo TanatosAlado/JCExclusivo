@@ -2,12 +2,17 @@
   <div *ngFor="let producto of carrito" class="card mb-3 shadow-sm border-0">
     <div class="row g-0 align-items-center">
       <div class="col-4">
-        <img [src]="producto.imagen" alt="{{ producto.nombre }}" class="img-fluid rounded-start imagen-maxima">
+        <img [appMiniatura]="producto.imagen" alt="{{ producto.nombre }}" class="img-fluid rounded-start imagen-maxima">
 
         <!-- Solo mostramos variantes si existen -->
         <div class="variantes mt-2 text-center">
           <div *ngIf="producto.modelo" class="modelo-texto">
             <small><strong>Modelo:</strong> {{ producto.modelo }}</small>
+          </div>
+
+          <div *ngIf="familiaDe(producto) as fam" class="color-seleccionado d-flex justify-content-center align-items-center mt-1" title="Familia de tonos: el tono exacto puede variar">
+            <small class="me-2"><strong>Color:</strong></small>
+            <div class="color-circle border border-dark" [style.background]="muestraFamilia(fam)"></div>
           </div>
 
           <div *ngIf="producto.color" class="color-seleccionado d-flex justify-content-center align-items-center mt-1">
@@ -28,7 +33,7 @@
           <div class="contenedor-productos" *ngIf="!esEquipo(producto)">
             <button class="btn-menos" (click)="disminuirCantidad(producto)">−</button>
             <input class="input-productos" type="text" [(ngModel)]="producto.cantidad" readonly>
-            <button [disabled]="producto.cantidad==producto.stock" class="btn-mas"
+            <button [disabled]="!puedeSumar(producto)" class="btn-mas"
               (click)="aumentarCantidad(producto)">+</button>
           </div>
           <div class="info-precios mt-2">

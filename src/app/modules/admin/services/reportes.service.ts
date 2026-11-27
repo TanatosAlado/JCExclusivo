@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { Firestore, collection, query, where, getDocs, doc, getDoc, Timestamp } from '@angular/fire/firestore';
-import { pagosDeVenta, aCuentaDeVenta, esCobroDeuda, esCobroCuota, creditoDeVenta } from 'src/app/modules/despacho/services/pagos';
+import { pagosDeVenta, aCuentaDeVenta, esCobroDeuda, esCobroCuota, creditoDeVenta, esCobroPedidoWeb } from 'src/app/modules/despacho/services/pagos';
 import { resumenCartera } from 'src/app/modules/despacho/services/credito-casa';
 import { conTotalEnPesos } from 'src/app/shared/utils/total-pedido';
 import { totalesDesglose } from 'src/app/modules/despacho/services/desglose-reparacion';
@@ -237,7 +237,8 @@ export class ReportesService {
     const num = (n: any) => Number(n) || 0;
 
     // ---------- Ventas del local (incluye cobros de reparación) ----------
-    const ventasPeriodo = d.ventas.filter(v => deSucursal(v) && enRango(new Date(v.fecha), rango));
+    // 🛍️ Los pedidos web cobrados en el local ya se cuentan como venta web (pedido finalizado): no se duplican
+    const ventasPeriodo = d.ventas.filter(v => deSucursal(v) && !esCobroPedidoWeb(v) && enRango(new Date(v.fecha), rango));
     const vigentes = ventasPeriodo.filter(v => v.anulada !== true);
     // Los cobros de cuenta corriente no son ventas (la venta se contó cuando se llevó la mercadería)
     const cobrosCuentaPeriodo = vigentes.filter(v => v.tipoVenta === 'cobrocuenta');
@@ -259,7 +260,7 @@ export class ReportesService {
     const totalVendido = ventasLocal + reparacionesCobradas + ventasWeb;
 
     // ---------- Período anterior (para la variación) ----------
-    const ventasAnt = d.ventas.filter(v => deSucursal(v) && v.anulada !== true && !esCobroDeuda(v) && enRango(new Date(v.fecha), anterior));
+    const ventasAnt = d.ventas.filter(v => deSucursal(v) && v.anulada !== true && !esCobroDeuda(v) && !esCobroPedidoWeb(v) && enRango(new Date(v.fecha), anterior));
     const webAnt = d.pedidosFinalizados.filter(p => enRango(fechaPedido(p), anterior));
     const totalVendidoAnterior = this.sumar(ventasAnt, v => v.total) + this.sumar(webAnt, p => p.total);
     const variacion = totalVendidoAnterior > 0
@@ -282,7 +283,7 @@ export class ReportesService {
     const trabajosPeriodo = d.trabajosTaller || [];
     const porSucursal = filasPorSucursal({
       sucursales: listaSucursales,
-      ventas: d.ventas.filter(v => v.anulada !== true && enRango(new Date(v.fecha), rango)),
+      ventas: d.ventas.filter(v => v.anulada !== true && !esCobroPedidoWeb(v) && enRango(new Date(v.fecha), rango)),
       movimientos: d.movimientos.filter(m => m.anulado !== true),
       trabajos: trabajosPeriodo,
       ventasWeb: this.sumar(d.pedidosFinalizados.filter(p => enRango(this.parseFechaPedido(p.fecha), rango)), p => p.total),
@@ -581,6 +582,7 @@ export class ReportesService {
 
   nombreMetodo(metodo: any): string {
     const m = String(metodo || '').toLowerCase();
+    if (m.includes('mercadopago') || m.includes('mercado pago')) return 'Mercado Pago';
     if (m.includes('cuenta')) return 'Cuenta corriente';
     if (m.includes('efectivo')) return 'Efectivo';
     if (m.includes('tarjeta')) return 'Tarjeta';

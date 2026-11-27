@@ -99,12 +99,12 @@ service cloud.firestore {
       allow create, update: if esAdmin() && !(coleccion in [
         'Auditoria', 'Cajas', 'MovimientosCaja', 'Ventas', 'Clientes',
         'InfoEmpresa', 'infoEmpresa', 'configuracion', 'Marquesina', 'Cupones', 'Cajeros', 'Sucursales',
-        'CuentasCorrientes', 'Equipos', 'EquiposIMEI', 'EquiposEliminados', 'Creditos', 'ConfiguracionCreditos'
+        'CuentasCorrientes', 'Equipos', 'EquiposIMEI', 'EquiposEliminados', 'Creditos', 'ConfiguracionCreditos', 'SaldosFavor'
       ]);
       allow delete: if esAdmin() && !(coleccion in [
         'Auditoria', 'Ventas', 'gastos', 'Cajas', 'MovimientosCaja', 'Cajeros', 'Clientes',
         'InfoEmpresa', 'infoEmpresa', 'configuracion', 'Marquesina', 'Cupones', 'Sucursales',
-        'CuentasCorrientes', 'Equipos', 'EquiposIMEI', 'EquiposEliminados', 'CuentasInternas', 'Creditos', 'ConfiguracionCreditos'
+        'CuentasCorrientes', 'Equipos', 'EquiposIMEI', 'EquiposEliminados', 'CuentasInternas', 'Creditos', 'ConfiguracionCreditos', 'SaldosFavor'
       ]);
     }
 
@@ -212,9 +212,9 @@ service cloud.firestore {
     match /CuentasCorrientes/{clienteId} {
       // 📒 Cada cliente puede VER su propia cuenta (Mi cuenta → Cuenta corriente). Solo lectura.
       allow read: if logueado() && request.auth.uid == clienteId;
+      // 💚 El saldo puede ser negativo: saldo a favor del cliente (pagó de más o se le dejó la diferencia de un plan canje)
       allow create, update: if puedeOperarCuentas()
-        && request.resource.data.saldo is number
-        && request.resource.data.saldo >= -0.01;
+        && request.resource.data.saldo is number;
 
       match /Movimientos/{movId} {
         allow read: if logueado() && request.auth.uid == clienteId;
@@ -361,6 +361,25 @@ service cloud.firestore {
           || (id == 'plantilla' && request.resource.data.rubros is list && request.resource.data.rubros.size() <= 30));
     }
     // Historial de cotizaciones de reparación: el cliente en la web solo agrega la suya (sin datos personales)
+    // 🔔 "Avisame cuando esté disponible": lo crea cualquiera (cliente o invitado); lo gestiona el permiso Pedidos
+    match /AvisosStock/{id} {
+      allow read, update, delete: if tienePermiso('pedidos');
+      allow create: if request.resource.data.keys().hasOnly(['productoId', 'varianteId', 'idsStock', 'producto', 'variante',
+             'clienteId', 'nombre', 'whatsapp', 'mail', 'esMayorista', 'fecha', 'estado'])
+        && request.resource.data.estado == 'pendiente'
+        && request.resource.data.productoId is string && request.resource.data.productoId.size() > 0 && request.resource.data.productoId.size() <= 100
+        && request.resource.data.varianteId is string && request.resource.data.varianteId.size() <= 100
+        && request.resource.data.idsStock is list && request.resource.data.idsStock.size() > 0 && request.resource.data.idsStock.size() <= 60
+        && request.resource.data.producto is string && request.resource.data.producto.size() <= 150
+        && request.resource.data.variante is string && request.resource.data.variante.size() <= 120
+        && request.resource.data.nombre is string && request.resource.data.nombre.size() > 0 && request.resource.data.nombre.size() <= 80
+        && request.resource.data.whatsapp is string && request.resource.data.whatsapp.matches('^549[0-9]{10}$')
+        && request.resource.data.mail is string && request.resource.data.mail.size() <= 120
+        && request.resource.data.esMayorista is bool
+        && request.resource.data.fecha is string && request.resource.data.fecha.size() <= 40
+        && (request.resource.data.clienteId == null
+            || (request.auth != null && request.resource.data.clienteId == request.auth.uid));
+    }
     match /CotizacionesReparacion/{id} {
       allow create: if cotizadorReparacionesPublico()
         && request.resource.data.origen == 'web'
@@ -436,6 +455,52 @@ service cloud.firestore {
           ||
           (resource.data.estado == 'vendido' && request.resource.data.estado == 'disponible')
         );
+    }
+
+    // 💚 Seña de un equipo usado (Despacho): el equipo queda "reservado" hasta que se use o se cancele la seña.
+    //    reservado → vendido solo en la venta que usa esa seña; anular esa venta lo vuelve a reservar.
+    match /Equipos/{id} {
+      allow update: if (tienePermiso('despacho') || tienePermiso('tickets'))
+        && cambios().hasOnly(['estado', 'venta', 'ventasAnuladas', 'reserva'])
+        && (
+          (resource.data.estado == 'disponible' && request.resource.data.estado == 'reservado'
+            && request.resource.data.reserva.saldoFavorId is string
+            && existsAfter(/databases/$(database)/documents/SaldosFavor/$(request.resource.data.reserva.saldoFavorId)))
+          ||
+          (resource.data.estado == 'reservado' && request.resource.data.estado == 'disponible')
+          ||
+          (resource.data.estado == 'reservado' && request.resource.data.estado == 'vendido'
+            && request.resource.data.venta.ventaId is string)
+          ||
+          (resource.data.estado == 'vendido' && request.resource.data.estado == 'reservado'
+            && request.resource.data.reserva.saldoFavorId is string)
+        );
+    }
+
+    // ---------- 💚 Señas y notas de crédito (SaldosFavor/{id = id del ticket que la originó}) ----------
+    // Las lee cualquier administrador; cada cliente ve las suyas. Se crean con su ticket (Despacho).
+    // Después solo cambian el saldo (0 … importe), el estado, los usos y la cancelación / anulación. Nunca se borran.
+    match /SaldosFavor/{id} {
+      allow read: if logueado() && resource.data.cliente.id == request.auth.uid;
+      allow create: if tienePermiso('despacho')
+        && request.resource.data.tipo in ['sena', 'notacredito']
+        && request.resource.data.importe is number
+        && request.resource.data.importe > 0
+        && request.resource.data.saldo == request.resource.data.importe
+        && request.resource.data.estado == 'vigente'
+        && request.resource.data.ventaId == id
+        && existsAfter(/databases/$(database)/documents/Ventas/$(id));
+      allow update: if (tienePermiso('despacho') || tienePermiso('tickets'))
+        && sinCambio('tipo', null)
+        && sinCambio('importe', null)
+        && sinCambio('numero', null)
+        && sinCambio('ventaId', null)
+        && sinCambio('cliente', null)
+        && resource.data.estado != 'anulada'
+        && request.resource.data.estado in ['vigente', 'utilizada', 'cancelada', 'anulada']
+        && request.resource.data.saldo is number
+        && request.resource.data.saldo >= 0
+        && request.resource.data.saldo <= resource.data.importe + 0.01;
     }
 
     match /EquiposIMEI/{imei} {
@@ -602,14 +667,22 @@ service cloud.firestore {
         && logueado() && resource.data.clienteId == request.auth.uid;
 
       // Checkout: crear el pedido (si paga por transferencia, el pago arranca "esperando" y sin comprobantes)
+      // 💳 Mercado Pago: el pago arranca "iniciado", con la hora del servidor (vence a las 24 h) y sin datos de pago.
+      //    Desde el navegador NO se puede tocar después: lo actualiza solo el servidor (functions/mercadopago.js).
       allow create: if coleccion == 'Pedidos Pendientes'
         && request.resource.data.estado == 'pendiente'
         && (!('pagoTransferencia' in request.resource.data)
           || (request.resource.data.pagoTransferencia.estado == 'esperando'
-            && request.resource.data.pagoTransferencia.comprobantes.size() == 0));
+            && request.resource.data.pagoTransferencia.comprobantes.size() == 0))
+        && (!('pagoMercadoPago' in request.resource.data)
+          || (request.resource.data.metodoPago == 'mercadopago'
+            && !('pagoTransferencia' in request.resource.data)
+            && request.resource.data.pagoMercadoPago.keys().hasOnly(['estado', 'monto', 'creado'])
+            && request.resource.data.pagoMercadoPago.estado == 'iniciado'
+            && request.resource.data.pagoMercadoPago.creado == request.time));
 
-      // 💳 Link del pedido (/pedido/:id): quien tiene el link ve el pedido y su pago
-      allow get: if coleccion in ['Pedidos Pendientes', 'Pedidos Finalizados'];
+      // 💳 Link del pedido (/pedido/:id): quien tiene el link ve el pedido y su pago (y si se canceló)
+      allow get: if coleccion in ['Pedidos Pendientes', 'Pedidos Finalizados', 'Pedidos Eliminados'];
 
       // 💳 Subir el comprobante (cliente o invitado con el link): solo se agrega UN comprobante y el pago
       // pasa a "por verificar". No puede tocar el monto, el descuento ni confirmar el pago.

@@ -5,3 +5,22 @@ mat-dialog-content{
 .busqueda{
     margin-top:8px;
 }
+/* Variante del producto elegido (color / modelo) */
+.variante { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.chip-variante {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #eef3fb;
+  border: 1px solid #d5e1f2;
+  font-size: .9rem;
+}
+.muestra {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, .25);
+  display: inline-block;
+}

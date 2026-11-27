@@ -1,0 +1,130 @@
+<div class="importar">
+  <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+    <div>
+      <h3 class="subtitulo m-0">📥 Importar desde el Excel</h3>
+      <p class="small text-muted m-0">
+        El Excel de "Reparaciones minoristas": una fila por equipo y una columna por reparación, con fórmulas
+        <code>((USD × dólar) + mano de obra) × 1,25</code>. Se carga la <strong>mano de obra</strong> de cada celda y se vinculan
+        los <strong>repuestos del stock</strong> (por modelo y calidad; si hay varios, van todos y el cliente elige).
+        El precio sale del stock y del dólar de Empresa, no del Excel. Nada se guarda hasta que tocás <strong>Importar</strong>.
+      </p>
+    </div>
+    <button type="button" class="btn-close" aria-label="Cerrar" (click)="terminar.emit(false)"></button>
+  </div>
+
+  <div class="d-flex align-items-center gap-3 flex-wrap mt-3">
+    <label class="btn btn-outline-primary btn-sm m-0">
+      <i class="fas fa-file-excel"></i> {{ archivo ? 'Elegir otro archivo' : 'Elegir el Excel' }}
+      <input type="file" accept=".xlsx,.xls" hidden (change)="elegirArchivo($event)">
+    </label>
+    <span class="small text-muted" *ngIf="archivo">{{ archivo }}</span>
+    <span *ngIf="leyendo" class="small text-muted"><span class="spinner-border spinner-border-sm"></span> Leyendo…</span>
+  </div>
+
+  <div *ngIf="error" class="alert alert-danger py-2 small mt-3 mb-0">{{ error }}</div>
+
+  <ng-container *ngIf="plan && !plan.error">
+    <!-- Resumen -->
+    <div class="resumen mt-3">
+      <div class="dato"><strong>{{ plan.modelos.length }}</strong><span>modelos</span><small>{{ nuevos }} nuevos · {{ existentes }} ya estaban</small></div>
+      <div class="dato"><strong>{{ totalOpciones }}</strong><span>opciones</span><small>con su mano de obra</small></div>
+      <div class="dato" [class.alerta]="plan.faltantes.length"><strong>{{ plan.faltantes.length }}</strong><span>sin repuesto en el stock</span><small>no se cargan</small></div>
+      <div class="dato" [class.alerta]="plan.avisos.length"><strong>{{ plan.avisos.length }}</strong><span>para revisar</span><small>precios distintos, tipeos…</small></div>
+    </div>
+
+    <div class="small mt-2" *ngIf="plan.rubrosNuevos.length">
+      <strong>Rubros nuevos en la plantilla:</strong> {{ rubrosNuevosTexto }}
+    </div>
+
+    <div class="form-check mt-2">
+      <input class="form-check-input" type="checkbox" id="impCosto" [(ngModel)]="conCostoSinProducto" (ngModelChange)="armar()">
+      <label class="form-check-label small" for="impCosto">
+        Cargar igual los que no están en el stock, como servicio con el costo en USD del Excel
+        <span class="text-muted">(no controla stock; conviene cargar el producto y vincularlo después)</span>
+      </label>
+    </div>
+
+    <!-- Avisos -->
+    <div class="bloque mt-3" *ngIf="plan.avisos.length">
+      <button type="button" class="btn btn-link btn-sm p-0 fw-bold" (click)="verAvisos = !verAvisos">
+        {{ verAvisos ? '▾' : '▸' }} Para revisar ({{ plan.avisos.length }})
+      </button>
+      <div *ngIf="verAvisos" class="table-responsive mt-1">
+        <table class="table table-sm align-middle small mb-0">
+          <thead><tr><th>Celda</th><th>Modelo</th><th>Rubro</th><th>Qué pasa</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let a of plan.avisos" [class.table-warning]="a.tipo === 'mano' || a.tipo === 'recargo'">
+              <td class="text-nowrap"><code>{{ a.celda }}</code></td><td class="text-nowrap">{{ a.modelo }}</td><td>{{ a.rubro }}</td>
+              <td>{{ a.tipo === 'mano' ? '✏️ ' : a.tipo === 'recargo' ? '➗ ' : a.tipo === 'precio' ? '💲 ' : '⚠️ ' }}{{ a.texto }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Faltantes -->
+    <div class="bloque mt-2" *ngIf="plan.faltantes.length">
+      <button type="button" class="btn btn-link btn-sm p-0 fw-bold" (click)="verFaltantes = !verFaltantes">
+        {{ verFaltantes ? '▾' : '▸' }} Sin repuesto en el stock ({{ plan.faltantes.length }})
+      </button>
+      <div *ngIf="verFaltantes" class="table-responsive mt-1 lista-alta">
+        <table class="table table-sm align-middle small mb-0">
+          <thead><tr><th>Celda</th><th>Modelo</th><th>Reparación</th><th class="text-end">USD Excel</th><th class="text-end">Mano de obra</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let f of plan.faltantes">
+              <td><code>{{ f.celda }}</code></td><td class="text-nowrap">{{ f.modelo }}</td>
+              <td>{{ f.rubro }}{{ f.etiqueta ? ' · ' + f.etiqueta : '' }}</td>
+              <td class="text-end">{{ f.usd }}</td><td class="text-end">{{ textoPesos(f.manoObra) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Modelos -->
+    <div class="mt-3">
+      <strong class="small">Cómo queda cada modelo (precio minorista con el stock y el dólar de hoy: {{ textoPesos(dolar) }})</strong>
+      <div class="modelo-imp" *ngFor="let m of plan.modelos; trackBy: trackModelo">
+        <button type="button" class="cabecera" (click)="abierto[m.clave] = !abierto[m.clave]" [attr.aria-expanded]="!!abierto[m.clave]">
+          <span>{{ abierto[m.clave] ? '▾' : '▸' }} <strong>{{ m.nombre }}</strong>
+            <small class="text-muted" *ngIf="m.nombre !== m.nombreExcel">(Excel: {{ m.nombreExcel }})</small></span>
+          <span class="small">
+            <span class="badge" [class.bg-success]="!m.existente" [class.bg-secondary]="m.existente">{{ m.existente ? 'ya estaba' : 'nuevo' }}</span>
+            {{ m.opciones.length }} opción(es)
+            <span *ngIf="m.reemplaza" class="text-warning-emphasis"> · reemplaza {{ m.reemplaza }}</span>
+          </span>
+        </button>
+        <div *ngIf="abierto[m.clave]" class="table-responsive">
+          <table class="table table-sm align-middle small mb-0">
+            <thead><tr><th>Rubro</th><th>Opción (lo que ve el cliente)</th><th>Repuesto</th><th class="text-end">Mano de obra</th><th class="text-end">Precio minorista</th></tr></thead>
+            <tbody>
+              <tr *ngFor="let o of m.opciones">
+                <td class="text-nowrap">{{ nombreRubro(o.rubroId) }}</td>
+                <td>{{ o.opcion.etiqueta }}</td>
+                <td>
+                  <ng-container *ngIf="o.producto; else sinProd">
+                    {{ nombreProducto(o.producto) }}
+                    <small class="d-block" [class.text-danger]="stockDe(o) === 0" [class.text-muted]="stockDe(o) !== 0">
+                      USD {{ o.usdProducto ?? '—' }} (Excel {{ o.usd }}) · stock {{ stockDe(o) }}</small>
+                  </ng-container>
+                  <ng-template #sinProd>
+                    <span class="text-muted">{{ o.opcion.costoUsd ? 'Servicio · costo USD ' + o.opcion.costoUsd : 'Servicio (solo mano de obra)' }}</span>
+                  </ng-template>
+                </td>
+                <td class="text-end text-nowrap">{{ textoPesos(o.manoObra) }}</td>
+                <td class="text-end text-nowrap"><strong>{{ precio(o) !== null ? textoPesos(precio(o)!) : '—' }}</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="d-flex justify-content-end gap-2 mt-3">
+      <button mat-button type="button" (click)="terminar.emit(false)">Cancelar</button>
+      <button mat-raised-button color="primary" type="button" (click)="importar()" [disabled]="guardando || !plan.modelos.length">
+        <mat-icon>upload</mat-icon> {{ guardando ? 'Importando…' : 'Importar ' + plan.modelos.length + ' modelo(s)' }}
+      </button>
+    </div>
+  </ng-container>
+</div>

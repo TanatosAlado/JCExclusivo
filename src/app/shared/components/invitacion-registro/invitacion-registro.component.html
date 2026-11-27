@@ -1,0 +1,19 @@
+<div *ngIf="visible" class="invitacion" role="dialog" aria-labelledby="invitacionTitulo">
+  <button type="button" class="cerrar" (click)="cerrar()" aria-label="Ahora no">✕</button>
+  <div class="cabecera">
+    <span class="icono">🎁</span>
+    <strong id="invitacionTitulo">¿Todavía no tenés cuenta?</strong>
+  </div>
+  <p class="bajada">Registrate gratis y aprovechá:</p>
+  <ul>
+    <li>⭐ Sumás <strong>puntos</strong> con cada compra y los canjeás por descuentos.</li>
+    <li>📦 Seguís tus <strong>pedidos y compras</strong> desde "Mi cuenta".</li>
+    <li>⚡ Comprás <strong>más rápido</strong>: tus datos quedan guardados.</li>
+    <li>🔔 Te avisamos cuando vuelve lo que buscás.</li>
+  </ul>
+  <div class="acciones">
+    <button type="button" class="btn-crear" (click)="crearCuenta()">Crear mi cuenta</button>
+    <button type="button" class="btn-ingresar" (click)="ingresar()">Ya tengo cuenta</button>
+  </div>
+  <button type="button" class="ahora-no" (click)="cerrar()">Ahora no</button>
+</div>

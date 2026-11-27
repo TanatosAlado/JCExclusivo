@@ -95,8 +95,12 @@ export function motivoSinDevolucion(venta: any): string | null {
   if (venta.anulada === true) return 'El ticket está anulado.';
   if (venta.tipoVenta === 'devolucion') return 'Es una nota de devolución.';
   if (venta.tipoVenta === 'reparacion') return 'Es un cobro de reparación: si hace falta, se anula el ticket.';
+  if (venta.tipoVenta === 'pedidoweb') return 'Es el cobro de un pedido web: si hace falta, se anula el ticket (el pedido vuelve a pendientes).';
   if (venta.tipoVenta === 'cobrocuenta' || venta.tipoVenta === 'cobrocuota' || venta.tipoVenta === 'refinanciacion') return 'Es un cobro: si hace falta, se anula el ticket.';
+  if (venta.tipoVenta === 'sena' || venta.tipoVenta === 'devolucionsena') return 'Es una seña: se cancela desde Despacho → Señas.';
   if (venta.credito || creditoDeVenta(venta) > 0) return 'Tiene crédito de la casa: no se le pueden devolver productos.';
+  if (Array.isArray(venta.saldosFavor) && venta.saldosFavor.length) return 'Se pagó con una seña o nota de crédito: si hace falta, se anula el ticket.';
+  if ((Number(venta.canje?.diferencia?.monto) || 0) > 0) return 'El plan canje superó la compra (se le pagó la diferencia al cliente): si hace falta, se anula el ticket.';
   if (!(venta.items || []).some(esProducto)) return 'No tiene productos para devolver (los equipos se resuelven anulando el ticket).';
   if (!renglonesDevolvibles(venta).length) return 'Ya se devolvieron todos los productos.';
   return null;

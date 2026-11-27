@@ -1,11 +1,12 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
-import { Storage, ref, uploadBytes, getDownloadURL } from '@angular/fire/storage';
+import { SubirFotoService } from 'src/app/shared/services/subir-foto.service';
 import Swal from 'sweetalert2';
 import { MAX_FOTOS, unicas } from 'src/app/shared/utils/fotos';
 
 /**
  * Editor de fotos (varias): subir una o varias, ordenar, elegir la principal (la primera),
  * quitar o pegar una URL. Se usa en el alta y la edición de productos.
+ * Las fotos se suben achicadas (grande + miniatura para las tarjetas): ver SubirFotoService.
  *
  *   <app-editor-fotos [(fotos)]="fotos" carpeta="productos" (subiendo)="subiendo = $event"></app-editor-fotos>
  */
@@ -30,7 +31,7 @@ export class EditorFotosComponent {
   mostrarUrl = false;
   url = '';
 
-  constructor(private storage: Storage) { }
+  constructor(private subirFoto: SubirFotoService) { }
 
   get lista(): string[] {
     return Array.isArray(this.fotos) ? this.fotos : [];
@@ -67,11 +68,9 @@ export class EditorFotosComponent {
     try {
       for (const file of aSubir) {
         if (!file.type?.startsWith('image/')) throw new Error(`"${file.name}" no es una imagen.`);
-        if (file.size > 10 * 1024 * 1024) throw new Error(`"${file.name}" pesa más de 10 MB.`);
-        const nombre = file.name.replace(/[^\w.\-]+/g, '_').slice(-60);
-        const archivoRef = ref(this.storage, `${this.carpeta}/${Date.now()}_${nombre}`);
-        await uploadBytes(archivoRef, file);
-        const url = await getDownloadURL(archivoRef);
+        // Hasta 25 MB: se achica antes de subir (si no se puede achicar, la original tiene que pesar menos de 10 MB)
+        if (file.size > 25 * 1024 * 1024) throw new Error(`"${file.name}" pesa más de 25 MB.`);
+        const url = await this.subirFoto.subir(file, this.carpeta === 'equipos' ? 'equipos' : 'productos');
         this.emitir([...this.lista, url], this.lista.length);
       }
       if (archivos.length > aSubir.length) {

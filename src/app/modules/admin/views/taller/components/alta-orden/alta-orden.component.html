@@ -1,180 +1,230 @@
-<div class="imagen-central fadeIn first">
-  <img src="../../../../../assets/logo.png" alt="Login" />
-</div>
+<!-- 🛠 Nueva orden de reparación -->
+<form class="ao" [formGroup]="ordenForm" (ngSubmit)="onSubmit()">
 
-<mat-card class="producto-form-card">
-  <mat-card-content>
-    <form [formGroup]="ordenForm" (ngSubmit)="onSubmit()">
+  <!-- Encabezado (queda fijo arriba) -->
+  <header class="ao-cabecera">
+    <div class="ao-cabecera-icono"><mat-icon>build</mat-icon></div>
+    <div class="ao-cabecera-texto">
+      <h2>Nueva orden de reparación</h2>
+      <p>Cargá el cliente, el equipo y qué hay que reparar.</p>
+    </div>
+    <button type="button" class="ao-cerrar" (click)="cancelar()" title="Cerrar" aria-label="Cerrar">
+      <mat-icon>close</mat-icon>
+    </button>
+  </header>
 
-      <!-- Buscar cliente por nombre / apellido -->
-      <div class="form-grid fadeIn first">
-        <mat-form-field appearance="outline" class="form-field buscador-cliente">
-          <mat-label>Buscar cliente por apellido o nombre</mat-label>
-          <input matInput [(ngModel)]="textoCliente" [ngModelOptions]="{ standalone: true }"
-            (ngModelChange)="alEscribirCliente($event)" [matAutocomplete]="autoCliente" autocomplete="off"
-            placeholder="Ej: perez juan">
-          <mat-icon matSuffix>person_search</mat-icon>
-          <mat-autocomplete #autoCliente="matAutocomplete" [displayWith]="mostrarCliente"
-            (optionSelected)="elegirCliente($event.option.value)">
-            <mat-option *ngFor="let c of sugerenciasClientes" [value]="c">
-              {{ etiquetaCliente(c) }}
-              <small *ngIf="c.telefono" class="text-muted"> · {{ c.telefono }}</small>
-            </mat-option>
-            <mat-option *ngIf="sinCoincidencias" disabled>
-              No hay clientes que coincidan
-            </mat-option>
-          </mat-autocomplete>
-        </mat-form-field>
+  <div class="ao-cuerpo">
+
+    <!-- 1. Cliente -->
+    <section class="ao-seccion">
+      <div class="ao-seccion-titulo">
+        <span class="ao-num">1</span>
+        <h3>Cliente</h3>
+        <span class="ao-chip ok" *ngIf="idClienteSeleccionado"><mat-icon>verified</mat-icon> Cliente registrado</span>
       </div>
 
-      <!-- Datos del cliente -->
-      <div class="form-grid fadeIn first">
-        <mat-form-field appearance="outline" class="form-field">
-          <mat-label>DNI</mat-label>
+      <mat-form-field appearance="outline" class="ao-campo ao-ancho" subscriptSizing="dynamic">
+        <mat-label>Buscar cliente por apellido o nombre</mat-label>
+        <mat-icon matPrefix class="ao-prefijo">person_search</mat-icon>
+        <input matInput [(ngModel)]="textoCliente" [ngModelOptions]="{ standalone: true }"
+          (ngModelChange)="alEscribirCliente($event)" [matAutocomplete]="autoCliente" autocomplete="off"
+          placeholder="Ej: perez juan">
+        <mat-autocomplete #autoCliente="matAutocomplete" [displayWith]="mostrarCliente"
+          (optionSelected)="elegirCliente($event.option.value)">
+          <mat-option *ngFor="let c of sugerenciasClientes" [value]="c">
+            {{ etiquetaCliente(c) }}
+            <small *ngIf="c.telefono" class="text-muted"> · {{ c.telefono }}</small>
+          </mat-option>
+          <mat-option *ngIf="sinCoincidencias" disabled>
+            No hay clientes que coincidan
+          </mat-option>
+        </mat-autocomplete>
+      </mat-form-field>
+
+      <div class="ao-separador"><span>o completá los datos</span></div>
+
+      <div class="ao-grilla">
+        <mat-form-field appearance="outline" class="ao-campo" subscriptSizing="dynamic">
+          <mat-label>DNI o CUIT</mat-label>
           <input matInput formControlName="dniCliente" type="number" (keydown.enter)="buscarCliente()"
             (blur)="buscarCliente()">
-
-          <button mat-icon-button matSuffix type="button" (click)="buscarCliente()" title="Buscar Cliente">
+          <button mat-icon-button matSuffix type="button" (click)="buscarCliente()" title="Buscar cliente">
             <mat-icon>search</mat-icon>
           </button>
+          <mat-hint *ngIf="!errorCliente">Si ya es cliente, se completa solo.</mat-hint>
         </mat-form-field>
-        <mat-hint *ngIf="!errorCliente">Podés buscar por DNI o CUIT</mat-hint>
 
-        <mat-error *ngIf="errorCliente">
-          {{ errorCliente }}
-        </mat-error>
-      </div>
+        <mat-form-field appearance="outline" class="ao-campo" subscriptSizing="dynamic">
+          <mat-label>Teléfono</mat-label>
+          <mat-icon matPrefix class="ao-prefijo">call</mat-icon>
+          <input matInput formControlName="telefonoCliente" required>
+        </mat-form-field>
 
-
-      <div class="form-grid fadeIn second">
-        <mat-form-field appearance="outline" class="form-field">
+        <mat-form-field appearance="outline" class="ao-campo" subscriptSizing="dynamic">
           <mat-label>Nombre</mat-label>
           <input matInput formControlName="nombreCliente" required>
         </mat-form-field>
 
-        <mat-form-field appearance="outline" class="form-field">
+        <mat-form-field appearance="outline" class="ao-campo" subscriptSizing="dynamic">
           <mat-label>Apellido</mat-label>
           <input matInput formControlName="apellidoCliente" required>
         </mat-form-field>
+      </div>
+      <div class="ao-error" *ngIf="errorCliente"><mat-icon>error_outline</mat-icon> {{ errorCliente }}</div>
+    </section>
 
-        <mat-form-field appearance="outline" class="form-field">
-          <mat-label>Teléfono</mat-label>
-          <input matInput formControlName="telefonoCliente" required>
-        </mat-form-field>
+    <!-- 2. Equipo -->
+    <section class="ao-seccion">
+      <div class="ao-seccion-titulo">
+        <span class="ao-num">2</span>
+        <h3>Equipo</h3>
       </div>
 
-      <!-- Datos del equipo -->
-      <div class="form-grid fadeIn third">
-        <mat-form-field appearance="outline" class="form-field">
-          <mat-label>IMEI</mat-label>
-          <input matInput formControlName="imei">
+      <div class="ao-grilla">
+        <mat-form-field appearance="outline" class="ao-campo" subscriptSizing="dynamic">
+          <mat-label>Equipo</mat-label>
+          <mat-icon matPrefix class="ao-prefijo">smartphone</mat-icon>
+          <input matInput formControlName="equipo" required placeholder="Ej: iPhone 13 Pro">
         </mat-form-field>
 
-        <!-- Botón consultar IMEI -->
-        <div class="imei-check">
-          <button mat-stroked-button color="accent" type="button" (click)="consultarIMEI()">
-            🔍 Consultar IMEI
+        <div class="ao-imei">
+          <mat-form-field appearance="outline" class="ao-campo" subscriptSizing="dynamic">
+            <mat-label>IMEI</mat-label>
+            <input matInput formControlName="imei">
+          </mat-form-field>
+          <button type="button" class="ao-btn-imei" (click)="consultarIMEI()" title="Ver si este IMEI ya tuvo reparaciones">
+            <mat-icon>history</mat-icon><span>Historial</span>
           </button>
         </div>
 
-<!-- Resultados de la consulta -->
-<div *ngIf="imeiResultados && imeiResultados.length > 0" class="imei-resultados">
-  <h4>Historial de reparaciones encontradas:</h4>
-
-  <div class="resultado-card" *ngFor="let r of imeiResultados">
-    <p><strong>📅 Fecha de ingreso:</strong> {{ r.fechaIngreso?.toDate() | date:'dd/MM/yyyy' }}</p>
-    <p><strong>👤 Cliente:</strong> {{ r.nombreCliente }} {{ r.apellidoCliente }}</p>
-    <p><strong>📝 Motivo:</strong> {{ r.motivoIngreso }}</p>
-    
-    <div *ngIf="r.observaciones?.length">
-      <p><strong>🔍 Observaciones:</strong></p>
-      <ul>
-        <li *ngFor="let obs of r.observaciones">{{ obs }}</li>
-      </ul>
-    </div>
-  </div>
-</div>
-
-        <div *ngIf="imeiResultados && imeiResultados.length === 0" class="imei-resultados">
-          <p>✅ No se encontraron órdenes previas con este IMEI.</p>
-        </div>
-
-        <mat-form-field appearance="outline" class="form-field">
-          <mat-label>Equipo</mat-label>
-          <input matInput formControlName="equipo" required>
-        </mat-form-field>
-
-        <mat-form-field appearance="outline" class="form-field">
-          <mat-label>Código de desbloqueo</mat-label>
-          <input matInput formControlName="codigoDesbloqueo">
-        </mat-form-field>
-
-        <mat-form-field appearance="outline" class="form-field">
+        <mat-form-field appearance="outline" class="ao-campo" subscriptSizing="dynamic">
           <mat-label>Color del equipo</mat-label>
           <input matInput formControlName="colorEquipo">
         </mat-form-field>
 
-        <mat-form-field appearance="outline" class="form-field">
-          <mat-label>Motivo de ingreso</mat-label>
-          <input matInput formControlName="motivoIngreso" required>
+        <mat-form-field appearance="outline" class="ao-campo" subscriptSizing="dynamic">
+          <mat-label>Código de desbloqueo</mat-label>
+          <mat-icon matPrefix class="ao-prefijo">lock_open</mat-icon>
+          <input matInput formControlName="codigoDesbloqueo">
         </mat-form-field>
       </div>
 
-      <div class="form-grid fadeIn fourth">
-        <mat-checkbox formControlName="esGremio">
-          Cliente perteneciente a gremio
+      <!-- Historial del IMEI -->
+      <div *ngIf="imeiResultados && imeiResultados.length > 0" class="ao-historial">
+        <div class="ao-historial-titulo">
+          <mat-icon>history</mat-icon>
+          Este IMEI ya tuvo {{ imeiResultados.length }} {{ imeiResultados.length === 1 ? 'reparación' : 'reparaciones' }}
+        </div>
+        <div class="ao-historial-item" *ngFor="let r of imeiResultados">
+          <div class="ao-historial-cabecera">
+            <strong>{{ r.fechaIngreso?.toDate() | date:'dd/MM/yyyy' }}</strong>
+            <span>{{ r.nombreCliente }} {{ r.apellidoCliente }}</span>
+          </div>
+          <div class="ao-historial-motivo">{{ r.motivoIngreso }}</div>
+          <ul *ngIf="r.observaciones?.length">
+            <li *ngFor="let obs of r.observaciones">{{ obs }}</li>
+          </ul>
+        </div>
+      </div>
+      <div *ngIf="imeiResultados && imeiResultados.length === 0" class="ao-historial vacio">
+        <mat-icon>check_circle</mat-icon> No hay órdenes anteriores con este IMEI.
+      </div>
+
+      <mat-form-field appearance="outline" class="ao-campo ao-ancho" subscriptSizing="dynamic">
+        <mat-label>Motivo de ingreso</mat-label>
+        <mat-icon matPrefix class="ao-prefijo">report_problem</mat-icon>
+        <input matInput formControlName="motivoIngreso" required placeholder="Ej: cambio de pantalla">
+      </mat-form-field>
+
+      <!-- Marcas de la orden -->
+      <div class="ao-opciones">
+        <mat-checkbox formControlName="reingreso" color="warn" class="ao-opcion reingreso" [class.activa]="ordenForm.get('reingreso')?.value">
+          <span class="ao-opcion-texto">
+            <strong>🔁 Es un reingreso</strong>
+            <small>Vuelve por la misma reparación: va primero en la lista.</small>
+          </span>
         </mat-checkbox>
-
-        <mat-form-field appearance="outline" class="form-field"
-                        *ngIf="ordenForm.get('esGremio')?.value">
-          <mat-label>Gremio</mat-label>
-          <input matInput formControlName="gremioNombre">
-        </mat-form-field>
+        <mat-checkbox formControlName="esGremio" color="primary" class="ao-opcion" [class.activa]="ordenForm.get('esGremio')?.value">
+          <span class="ao-opcion-texto">
+            <strong>🤝 Cliente de gremio</strong>
+            <small>Técnico o local que nos trae equipos.</small>
+          </span>
+        </mat-checkbox>
       </div>
+      <mat-form-field appearance="outline" class="ao-campo ao-ancho" subscriptSizing="dynamic"
+        *ngIf="ordenForm.get('esGremio')?.value">
+        <mat-label>Gremio</mat-label>
+        <input matInput formControlName="gremioNombre">
+      </mat-form-field>
+    </section>
 
-
-      <!-- Otros campos -->
-      <div class="form-grid fadeIn fourth">
-        <mat-form-field appearance="outline" class="form-field">
-          <mat-label>Mano de obra (opcional)</mat-label>
-          <span matPrefix>$&nbsp;</span>
+    <!-- 3. Presupuesto -->
+    <section class="ao-seccion">
+      <div class="ao-seccion-titulo">
+        <span class="ao-num">3</span>
+        <h3>Presupuesto <small>(opcional)</small></h3>
+      </div>
+      <div class="ao-presupuesto">
+        <mat-form-field appearance="outline" class="ao-campo" subscriptSizing="dynamic">
+          <mat-label>Mano de obra</mat-label>
+          <span matTextPrefix>$&nbsp;</span>
           <input matInput formControlName="manoObra" type="number" min="0">
         </mat-form-field>
-        <mat-form-field appearance="outline" class="form-field">
-          <mat-label>Repuestos (opcional)</mat-label>
-          <span matPrefix>$&nbsp;</span>
+        <span class="ao-signo">+</span>
+        <mat-form-field appearance="outline" class="ao-campo" subscriptSizing="dynamic">
+          <mat-label>Repuestos</mat-label>
+          <span matTextPrefix>$&nbsp;</span>
           <input matInput formControlName="repuestos" type="number" min="0">
         </mat-form-field>
-        <div class="presupuesto-total">
-          <span>Presupuesto total</span>
+        <span class="ao-signo">=</span>
+        <div class="ao-total">
+          <span>Total</span>
           <strong>{{ presupuestoTotal | currency:'ARS':'symbol':'1.0-2' }}</strong>
         </div>
       </div>
+    </section>
 
-      <mat-form-field appearance="outline" class="form-field full-width fadeIn fourth">
+    <!-- 4. Recepción -->
+    <section class="ao-seccion">
+      <div class="ao-seccion-titulo">
+        <span class="ao-num">4</span>
+        <h3>Recepción</h3>
+      </div>
+      <mat-form-field appearance="outline" class="ao-campo ao-ancho" subscriptSizing="dynamic">
         <mat-label>Observaciones</mat-label>
-        <textarea matInput rows="3" formControlName="observaciones"></textarea>
+        <textarea matInput rows="3" formControlName="observaciones"
+          placeholder="Estado del equipo, golpes, accesorios que deja…"></textarea>
       </mat-form-field>
 
-      <!-- Botón Guardar y Cancelar -->
-      <div class="acciones fadeIn fourth">
-        <button mat-raised-button color="primary" type="submit" [disabled]="ordenForm.invalid">
-          Guardar Orden
-        </button>
-
-        <button mat-button color="warn" type="button" (click)="cancelar()">
-          Cancelar
-        </button>
+      <!-- 🧑‍💼 Quién da de alta la orden (obligatorio) -->
+      <mat-form-field appearance="outline" class="ao-campo ao-ancho" subscriptSizing="dynamic">
+        <mat-label>Recibió el equipo</mat-label>
+        <mat-icon matPrefix class="ao-prefijo">badge</mat-icon>
+        <mat-select formControlName="cajeroId" required>
+          <mat-option *ngFor="let c of cajeros" [value]="c.id">{{ c.apellido }}, {{ c.nombre }}</mat-option>
+        </mat-select>
+        <mat-error>Elegí quién da de alta la orden.</mat-error>
+      </mat-form-field>
+      <div class="ao-error" *ngIf="!cargandoCajeros && !cajeros.length">
+        <mat-icon>error_outline</mat-icon>
+        No hay cajeros cargados: agregalos en Gestiones → Cajeros para poder dar de alta órdenes.
       </div>
+    </section>
+  </div>
 
-    </form>
+  <!-- Botones (quedan fijos abajo) -->
+  <footer class="acciones ao-pie">
+    <span class="ao-falta" *ngIf="ordenForm.invalid">Completá los campos obligatorios (*)</span>
+    <button mat-button type="button" (click)="cancelar()">Cancelar</button>
+    <button mat-flat-button color="primary" type="submit" [disabled]="ordenForm.invalid || cargando">
+      <mat-icon>save</mat-icon> Guardar orden
+    </button>
+  </footer>
+</form>
 
-    <div class="spinner-overlay" *ngIf="cargando">
-      <div class="spinner-box">
-        <mat-progress-spinner mode="indeterminate" diameter="50" color="primary"></mat-progress-spinner>
-        <p>Creando solicitud de reparación...</p>
-      </div>
-    </div>
-
-  </mat-card-content>
-</mat-card>
+<div class="spinner-overlay" *ngIf="cargando">
+  <div class="spinner-box">
+    <mat-progress-spinner mode="indeterminate" diameter="50" color="primary"></mat-progress-spinner>
+    <p>Creando la orden de reparación...</p>
+  </div>
+</div>

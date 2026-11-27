@@ -483,3 +483,105 @@ color:var(--color-primario)
   }
 
 }
+
+/* 🖼️ Optimizar fotos */
+.boton-fotos {
+  background-color: #475569 !important;
+  color: #fff !important;
+}
+
+/* 🏷️ Aviso de nombres repetidos (MÓDULOS / MODULOS) */
+.aviso-repetidos {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0 4px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #fff8e6;
+  border: 1px solid #f3d9a0;
+  color: #6b4e00;
+}
+.aviso-repetidos > mat-icon { flex: 0 0 auto; color: #b8860b; }
+.aviso-repetidos-texto { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; font-size: .88rem; line-height: 1.35; }
+.aviso-repetidos-texto span { color: #7a6420; }
+.boton-unificar { flex: 0 0 auto; background: #b8860b !important; color: #fff !important; }
+@media (max-width: 600px) {
+  .aviso-repetidos { flex-wrap: wrap; }
+  .boton-unificar { width: 100%; }
+}
+
+/* 📉 Stock bajo: botón, aviso y columna */
+.boton-stock-bajo {
+  background-color: #fff !important;
+  color: #a86b00 !important;
+  border: 1px solid #f0c66b !important;
+  font-weight: 600;
+}
+.boton-stock-bajo.activo {
+  background-color: #e0a106 !important;
+  color: #fff !important;
+  border-color: #e0a106 !important;
+}
+.contador-stock-bajo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #d33a3a;
+  color: #fff;
+  font-size: .75rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.boton-stock-bajo.activo .contador-stock-bajo { background: #fff; color: #a86b00; }
+
+.aviso-stock-bajo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #fff8e6;
+  border: 1px solid #f3d9a0;
+  color: #6b4e00;
+  font-size: .88rem;
+}
+.aviso-stock-bajo > mat-icon { flex: 0 0 auto; color: #e0a106; }
+.aviso-stock-bajo span { flex: 1 1 auto; }
+.aviso-stock-bajo button { flex: 0 0 auto; }
+
+.stock-celda {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 600;
+}
+.stock-celda mat-icon { font-size: 16px; width: 16px; height: 16px; }
+.stock-celda.stock-bajo {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #fff1cc;
+  color: #8a5a00;
+}
+.stock-celda.stock-agotado {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #fde2e2;
+  color: #b42318;
+}
+.stock-minimo { display: block; font-size: .72rem; color: #8a93a3; }
+
+@media (max-width: 600px) {
+  .aviso-stock-bajo { flex-wrap: wrap; }
+}
+
+/* 🩹 Variantes dañadas */
+.aviso-daniados { background: #fdecee; border-color: #f3b7bf; color: #7a1626; }
+.aviso-daniados > mat-icon { color: #c0392b; }
+.aviso-daniados .aviso-repetidos-texto span { color: #8a2a38; }

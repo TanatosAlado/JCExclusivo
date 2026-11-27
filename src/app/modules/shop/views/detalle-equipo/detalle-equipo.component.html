@@ -1,0 +1,91 @@
+<!-- Cerrar (también con "atrás", Esc o tocando afuera) -->
+<button type="button" class="cerrar-modal" (click)="cerrar()" aria-label="Cerrar" title="Cerrar">✕</button>
+
+<div class="detalle-producto en-modal detalle-equipo" *ngIf="equipo">
+
+  <!-- ================= FOTOS ================= -->
+  <div class="left">
+    <div class="image-container" [class.clickeable]="fotos.length" (click)="abrirGaleria()" (appDeslizar)="cambiarFoto($event)"
+      [title]="fotos.length ? 'Ver fotos en grande' : ''">
+      <span class="sello-condicion" [class.nuevo]="nuevo" [class.usado]="!nuevo">{{ nuevo ? 'Nuevo' : 'Usado' }}</span>
+      <img [src]="fotoActual" [alt]="equipo.modelo">
+      <ng-container *ngIf="fotos.length > 1">
+        <button type="button" class="flecha izq" (click)="cambiarFoto(-1, $event)" aria-label="Foto anterior">‹</button>
+        <button type="button" class="flecha der" (click)="cambiarFoto(1, $event)" aria-label="Foto siguiente">›</button>
+        <span class="contador-fotos">{{ indiceFoto + 1 }} / {{ fotos.length }}</span>
+      </ng-container>
+    </div>
+
+    <div class="miniaturas-fotos" *ngIf="fotos.length > 1">
+      <button type="button" *ngFor="let f of fotos; let i = index" [class.activa]="i === indiceFoto"
+        (click)="irAFoto(i)" [attr.aria-label]="'Foto ' + (i + 1)">
+        <img [appMiniatura]="f" [alt]="'Foto ' + (i + 1)" loading="lazy">
+      </button>
+    </div>
+
+    <app-galeria-fotos *ngIf="verGaleria" [fotos]="fotos" [(indice)]="indiceFoto"
+      [titulo]="equipo.modelo + ' ' + (equipo.capacidad || '')" (cerrar)="verGaleria = false"></app-galeria-fotos>
+  </div>
+
+  <!-- ================= INFORMACIÓN ================= -->
+  <div class="right">
+    <div class="header-producto">
+      <span class="badge-marca">Equipo {{ nuevo ? 'nuevo' : 'usado' }}</span>
+      <h1>{{ equipo.modelo }} <span class="capacidad">{{ equipo.capacidad }}</span></h1>
+    </div>
+
+    <div class="chips">
+      <span class="chip" *ngIf="equipo.color">{{ equipo.color }}</span>
+      <span class="chip grado" *ngIf="equipo.grado">Grado {{ equipo.grado }}</span>
+      <span class="chip bateria" *ngIf="equipo.bateria" [ngClass]="claseBateria()">🔋 Batería {{ equipo.bateria }}%</span>
+    </div>
+
+    <p class="subdescripcion obs" *ngIf="equipo.observaciones">{{ equipo.observaciones }}</p>
+
+    <!-- Precio (minorista o mayorista según el cliente) -->
+    <div class="precios">
+      <ng-container *ngIf="enDolares && precioDolares; else enPesos">
+        <span class="precio-principal">{{ usd(precioDolares, 2) }}</span>
+      </ng-container>
+      <ng-template #enPesos>
+        <span class="precio-principal">{{ precioPesos | currency:'ARS':'symbol':'1.0-0' }}</span>
+        <span class="precio-anterior sin-tachar" *ngIf="precioDolares">{{ usd(precioDolares, 0) }}</span>
+      </ng-template>
+      <span class="precio-tipo" *ngIf="esMayorista">Precio mayorista</span>
+    </div>
+
+    <!-- Carrito: es una unidad única (sin cantidad) -->
+    <div class="compra">
+      <button type="button" class="agregar-carrito" (click)="agregarCarrito()" [disabled]="agregando || enCarrito">
+        {{ enCarrito ? '✔ Ya está en tu carrito' : (agregando ? 'Agregando…' : '🛒 Agregar al carrito') }}
+      </button>
+    </div>
+    <small class="maximo">Es una unidad única: se reserva cuando confirmás la compra.</small>
+
+    <!-- ================= COMPARTIR ================= -->
+    <div class="compartir" *ngIf="compartir">
+      <span class="compartir-titulo">Compartir</span>
+      <div class="compartir-botones">
+        <a class="btn-compartir whatsapp" [href]="compartir.whatsapp" target="_blank" rel="noopener" title="Compartir por WhatsApp" aria-label="WhatsApp">
+          <i class="fab fa-whatsapp"></i>
+        </a>
+        <a class="btn-compartir facebook" [href]="compartir.facebook" target="_blank" rel="noopener" title="Compartir en Facebook" aria-label="Facebook">
+          <i class="fab fa-facebook-f"></i>
+        </a>
+        <a class="btn-compartir telegram" [href]="compartir.telegram" target="_blank" rel="noopener" title="Compartir por Telegram" aria-label="Telegram">
+          <i class="fab fa-telegram-plane"></i>
+        </a>
+        <a class="btn-compartir mail" [href]="compartir.mail" title="Compartir por mail" aria-label="Mail">
+          <i class="fas fa-envelope"></i>
+        </a>
+        <button type="button" class="btn-compartir copiar" (click)="copiarLink()" [title]="linkCopiado ? '¡Copiado!' : 'Copiar link'" aria-label="Copiar link">
+          <i class="fas" [class.fa-link]="!linkCopiado" [class.fa-check]="linkCopiado"></i>
+        </button>
+        <button *ngIf="puedeCompartirNativo" type="button" class="btn-compartir mas" (click)="compartirNativo()" title="Más opciones" aria-label="Más opciones">
+          <i class="fas fa-share-alt"></i>
+        </button>
+      </div>
+      <small class="link-copiado" *ngIf="linkCopiado">✔ Link copiado</small>
+    </div>
+  </div>
+</div>

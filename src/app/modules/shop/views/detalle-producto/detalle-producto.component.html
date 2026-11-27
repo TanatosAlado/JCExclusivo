@@ -1,23 +1,28 @@
 <!-- ========================================================= -->
 <!-- VOLVER -->
 <!-- ========================================================= -->
-<div class="volver-container">
+<div class="volver-container" *ngIf="!enModal">
   <button class="btn-volver" (click)="volverATienda()">
     ← Volver a la tienda
   </button>
 </div>
 
+<!-- En el modal: cerrar (también se cierra con "atrás", Esc o tocando afuera) -->
+<button *ngIf="enModal" type="button" class="cerrar-modal" (click)="cerrarModal()" aria-label="Cerrar" title="Cerrar">✕</button>
+
+<div class="cargando-detalle" *ngIf="!producto">Cargando producto…</div>
+
 <!-- ========================================================= -->
 <!-- DETALLE DEL PRODUCTO -->
 <!-- ========================================================= -->
-<div class="detalle-producto" *ngIf="producto">
+<div class="detalle-producto" *ngIf="producto" [class.en-modal]="enModal">
 
   <!-- ========================================================= -->
   <!-- IMAGEN -->
   <!-- ========================================================= -->
   <div class="left">
 
-    <div class="image-container" [class.clickeable]="fotos.length" (click)="abrirGaleria()"
+    <div class="image-container" [class.clickeable]="fotos.length" (click)="abrirGaleria()" (appDeslizar)="cambiarFoto($event)"
       [title]="fotos.length ? 'Ver fotos en grande' : ''">
 
       <img
@@ -36,7 +41,7 @@
     <div class="miniaturas-fotos" *ngIf="fotos.length > 1">
       <button type="button" *ngFor="let f of fotos; let i = index" [class.activa]="i === indiceFoto"
         (click)="irAFoto(i)" [attr.aria-label]="'Foto ' + (i + 1)">
-        <img [src]="f" [alt]="'Foto ' + (i + 1)" loading="lazy">
+        <img [appMiniatura]="f" [alt]="'Foto ' + (i + 1)" loading="lazy">
       </button>
     </div>
 
@@ -50,326 +55,148 @@
   <!-- ========================================================= -->
   <div class="right">
 
-    <!-- ================= HEADER ================= -->
-
+    <!-- Encabezado -->
     <div class="header-producto">
-
+      <span class="badge-marca" *ngIf="producto.marca">{{ producto.marca }}</span>
       <h1>{{ producto.descripcion }}</h1>
-
-      <p
-        class="subdescripcion"
-        *ngIf="producto.subdescripcion">
-
-        {{ producto.subdescripcion }}
-
-      </p>
-
-      <div
-        class="badge-marca"
-        *ngIf="producto.marca">
-
-        {{ producto.marca }}
-
-      </div>
-
+      <p class="subdescripcion" *ngIf="producto.subdescripcion">{{ producto.subdescripcion }}</p>
     </div>
 
-    <!-- ================= PRECIO ================= -->
-
-    <div class="section">
-
-      <div class="section-title">
-
-        Precio
-
-      </div>
-
-      <div class="precios">
-
-        <ng-container *ngIf="esMayorista; else vistaMinorista">
-
-          <h2 class="precio-principal">
-
-            {{ precioVisible | currency:'ARS':'symbol':'1.0-0' }}
-
-          </h2>
-
-          <span class="precio-tipo">
-
-            Precio Mayorista
-
-          </span>
-
+    <!-- Precio -->
+    <div class="precios">
+      <ng-container *ngIf="esMayorista; else vistaMinorista">
+        <span class="precio-principal">{{ precioVisible | currency:'ARS':'symbol':'1.0-0' }}</span>
+        <span class="precio-tipo">Precio mayorista</span>
+      </ng-container>
+      <ng-template #vistaMinorista>
+        <ng-container *ngIf="producto.oferta; else sinOferta">
+          <span class="precio-principal oferta">{{ producto.precioOferta | currency }}</span>
+          <span class="precio-anterior">{{ producto.precioMinorista | currency }}</span>
+          <span class="precio-tipo oferta">Oferta</span>
         </ng-container>
-
-        <ng-template #vistaMinorista>
-
-          <div *ngIf="producto.oferta; else sinOferta">
-
-            <h2 class="precio-oferta">
-
-              {{ producto.precioOferta | currency }}
-
-            </h2>
-
-            <div class="precio-anterior">
-
-              {{ producto.precioMinorista | currency }}
-
-            </div>
-
-          </div>
-
-          <ng-template #sinOferta>
-
-            <h2 class="precio-principal">
-
-              {{ producto.precioMinorista | currency }}
-
-            </h2>
-
-          </ng-template>
-
+        <ng-template #sinOferta>
+          <span class="precio-principal">{{ producto.precioMinorista | currency }}</span>
         </ng-template>
-
-      </div>
-
-    </div>
-
-    <!-- ================= MODELO ================= -->
-
-    <div
-      class="section"
-      *ngIf="producto.tipoVariantes === 'modelo' || producto.tipoVariantes === 'modelo+color'">
-
-      <div class="section-title">
-
-        Elegí un modelo
-
-      </div>
-
-      <div class="modelos-container">
-
-        <button
-
-          *ngFor="let modelo of modelosUnicos"
-
-          class="modelo-btn"
-
-          (click)="seleccionarModelo(modelo)"
-
-          [class.active]="modeloSeleccionado === modelo">
-
-          {{ modelo }}
-
-        </button>
-
-      </div>
-
-    </div>
-
-    <!-- ================= COLOR ================= -->
-
-    <div
-      class="section"
-      *ngIf="producto.tipoVariantes === 'color' || producto.tipoVariantes === 'modelo+color'">
-
-      <div class="section-title">
-
-        Elegí un color
-
-      </div>
-
-      <div
-        class="colores-container"
-        *ngIf="coloresFiltrados?.length > 0; else sinColores">
-
-        <div
-          *ngFor="let variante of coloresFiltrados"
-          class="color-item">
-
-          <div
-
-            class="color-option"
-
-            [ngStyle]="{'background-color': variante.color || '#ddd'}"
-
-            [title]="variante.color || '(sin color)'"
-
-            (click)="seleccionarVariante(variante)"
-
-            [class.selected]="selectedVariante === variante">
-
-          </div>
-
-        </div>
-
-      </div>
-
-      <ng-template #sinColores>
-
-        <div class="sin-colores">
-
-          Seleccioná primero un modelo.
-
-        </div>
-
       </ng-template>
-
     </div>
 
-    <!-- ================= RESUMEN ================= -->
-
-    <div
-      class="section"
-      *ngIf="producto.tipoVariantes === 'modelo+color' || producto.tipoVariantes === 'color'">
-
-      <div class="section-title">
-
-        Selección
-
+    <!-- Modelo -->
+    <div class="opcion" *ngIf="producto.tipoVariantes === 'modelo' || producto.tipoVariantes === 'modelo+color'">
+      <div class="opcion-titulo">
+        Modelo<span *ngIf="modeloSeleccionado">: <strong>{{ modeloSeleccionado }}</strong></span>
       </div>
-
-      <div class="seleccion-card">
-
-        <div
-          class="seleccion-item"
-          *ngIf="modeloSeleccionado">
-
-          <span>Modelo</span>
-
-          <strong>
-
-            {{ modeloSeleccionado }}
-
-          </strong>
-
-        </div>
-
-        <div
-          class="seleccion-item"
-          *ngIf="selectedVariante?.color">
-
-          <span>Color</span>
-
-          <strong>
-
-            {{ selectedVariante.color }}
-
-          </strong>
-
-        </div>
-
-        <div
-          class="seleccion-error"
-          *ngIf="producto.tipoVariantes === 'modelo+color' && (!modeloSeleccionado || !selectedVariante)">
-
-          Debes seleccionar un modelo y un color para continuar.
-
-        </div>
-
-        <div
-          class="seleccion-error"
-          *ngIf="producto.tipoVariantes === 'color' && !selectedVariante">
-
-          Debes seleccionar un color para continuar.
-
-        </div>
-
+      <div class="modelos-container">
+        <button type="button" *ngFor="let modelo of modelosUnicos" class="modelo-btn"
+          (click)="seleccionarModelo(modelo)" [class.active]="modeloSeleccionado === modelo">{{ modelo }}</button>
       </div>
-
     </div>
 
-    <!-- ================= STOCK ================= -->
-
-    <div
-      class="stock-card disponible"
-      *ngIf="!sinStock">
-
-      <div>
-
-        ✔ Stock disponible
-
+    <!-- Color -->
+    <div class="opcion" *ngIf="producto.tipoVariantes === 'color' || producto.tipoVariantes === 'modelo+color'">
+      <div class="opcion-titulo">
+        Color<span *ngIf="selectedVariante?.color">: <strong>{{ nombreColor(selectedVariante?.color) || selectedVariante?.color }}</strong></span>
       </div>
-
-      <strong>
-
-        {{ stockVisible }}
-
-        <span *ngIf="esMayorista">
-
-          (Mayorista)
-
-        </span>
-
-        <span *ngIf="!esMayorista">
-
-          (Minorista)
-
-        </span>
-
-      </strong>
-
+      <div class="colores-container" *ngIf="coloresFiltrados?.length > 0; else sinColores">
+        <button type="button" *ngFor="let variante of coloresFiltrados" class="color-option"
+          [ngStyle]="{'background-color': variante.color || '#ddd'}"
+          [title]="nombreColor(variante.color) || variante.color || '(sin color)'"
+          [attr.aria-label]="nombreColor(variante.color) || variante.color || 'Sin color'"
+          (click)="seleccionarVariante(variante)" [class.selected]="selectedVariante === variante"></button>
+      </div>
+      <ng-template #sinColores>
+        <div class="sin-colores">Elegí primero un modelo.</div>
+      </ng-template>
     </div>
 
-    <div
-      class="stock-card agotado"
-      *ngIf="sinStock">
-
-      ✖ Sin stock disponible
-
-    </div>
-
-    <!-- ================= CANTIDAD ================= -->
-
-    <div class="section">
-
-      <div class="section-title">
-
-        Cantidad
-
+    <!-- 🎨 Color a elección (lote surtido): se elige la familia, el tono exacto puede variar -->
+    <div class="opcion familias" *ngIf="familiasColor.length">
+      <div class="opcion-titulo">
+        Color<span *ngIf="familiaSeleccionada">: <strong>{{ familiaSeleccionada.nombre }}</strong></span>
       </div>
-
-      <div class="carrito">
-
-        <button
-          class="btn-cantidad"
-          (click)="disminuirCantidad()">
-
-          −
-
+      <div class="familias-container">
+        <button type="button" *ngFor="let f of familiasColor" class="familia-option"
+          [class.selected]="familiaSeleccionada?.id === f.id" (click)="elegirFamilia(f)"
+          [title]="f.nombre" [attr.aria-label]="f.nombre" [attr.aria-pressed]="familiaSeleccionada?.id === f.id">
+          <span class="familia-muestra" [style.background]="muestraFamilia(f)"></span>
+          <span class="familia-nombre">{{ f.nombre }}</span>
         </button>
-
-        <input
-          type="text"
-          [(ngModel)]="cantidad"
-          readonly>
-
-        <button
-          class="btn-cantidad"
-          (click)="aumentarCantidad()">
-
-          +
-
-        </button>
-
       </div>
-
+      <div class="familias-aviso">
+        <i class="fas fa-palette"></i>
+        <span>Cada color es una <strong>familia de tonos</strong>. Por ejemplo, <em>Verde</em> puede ser verde oscuro, verde agua
+          o verde manzana. Te enviamos un tono de la familia que elijas, según lo disponible.</span>
+      </div>
+      <div class="seleccion-error" *ngIf="!familiaSeleccionada">Elegí un color para continuar.</div>
     </div>
 
-    <!-- ================= BOTÓN ================= -->
+    <!-- 📝 Observaciones del cliente (ej. número de funda de la foto) -->
+    <div class="opcion observaciones" *ngIf="pideObservaciones">
+      <label class="opcion-titulo" for="obs-cliente">Observaciones</label>
+      <textarea id="obs-cliente" class="obs-input" rows="2" maxlength="150" [value]="observaciones"
+        (input)="alEscribirObservaciones($event)"
+        placeholder="Ej.: funda N° 7. Si llevás varias: 2 de la N° 3 y 1 de la N° 12"></textarea>
+      <div class="obs-aviso">
+        <i class="fas fa-info-circle"></i>
+        <span>El color queda <strong>sujeto a disponibilidad</strong>: lo confirmamos al preparar tu pedido.
+          Si no tenemos el que elegiste, te contactamos antes de enviarlo.</span>
+      </div>
+      <div class="seleccion-error" *ngIf="!observaciones.trim()">Indicá en observaciones qué número querés.</div>
+    </div>
 
-    <button
+    <!-- Aviso si falta elegir -->
+    <div class="seleccion-error"
+      *ngIf="(producto.tipoVariantes === 'modelo+color' && (!modeloSeleccionado || !selectedVariante)) || (producto.tipoVariantes === 'color' && !selectedVariante)">
+      {{ producto.tipoVariantes === 'color' ? 'Elegí un color para continuar.' : 'Elegí un modelo y un color para continuar.' }}
+    </div>
 
-      class="agregar-carrito"
+    <!-- Cantidad + carrito (el máximo sigue limitado por el stock, pero no se muestra) -->
+    <div class="compra">
+      <div class="carrito" [class.deshabilitado]="sinStock">
+        <button type="button" class="btn-cantidad" (click)="disminuirCantidad()" [disabled]="cantidad <= 1" aria-label="Restar">−</button>
+        <input type="text" [(ngModel)]="cantidad" readonly aria-label="Cantidad">
+        <button type="button" class="btn-cantidad" (click)="aumentarCantidad()" [disabled]="sinStock || cantidad >= stockVisible" aria-label="Sumar">+</button>
+      </div>
+      <button type="button" class="agregar-carrito" (click)="cargaCarrito(producto)" [disabled]="!puedeAgregar()">
+        <ng-container *ngIf="!sinStock; else agotado">🛒 Agregar al carrito</ng-container>
+        <ng-template #agotado>Sin stock</ng-template>
+      </button>
+    </div>
+    <small class="maximo" *ngIf="!sinStock && cantidad >= stockVisible && stockVisible > 1">Llegaste a la cantidad máxima disponible.</small>
 
-      (click)="cargaCarrito(producto)"
-
-      [disabled]="!puedeAgregar()">
-
-      🛒 AGREGAR AL CARRITO
-
+    <!-- 🔔 Sin stock: avisame cuando vuelva -->
+    <button *ngIf="sinStock && puedeAvisar" type="button" class="btn-avisame" (click)="avisame()">
+      <i class="fas fa-bell"></i> Avisame cuando esté disponible
     </button>
+
+    <!-- ================= COMPARTIR ================= -->
+
+    <div class="compartir" *ngIf="compartir">
+
+      <span class="compartir-titulo">Compartir</span>
+
+      <div class="compartir-botones">
+        <a class="btn-compartir whatsapp" [href]="compartir.whatsapp" target="_blank" rel="noopener" title="Compartir por WhatsApp" aria-label="WhatsApp">
+          <i class="fab fa-whatsapp"></i>
+        </a>
+        <a class="btn-compartir facebook" [href]="compartir.facebook" target="_blank" rel="noopener" title="Compartir en Facebook" aria-label="Facebook">
+          <i class="fab fa-facebook-f"></i>
+        </a>
+        <a class="btn-compartir telegram" [href]="compartir.telegram" target="_blank" rel="noopener" title="Compartir por Telegram" aria-label="Telegram">
+          <i class="fab fa-telegram-plane"></i>
+        </a>
+        <a class="btn-compartir mail" [href]="compartir.mail" title="Compartir por mail" aria-label="Mail">
+          <i class="fas fa-envelope"></i>
+        </a>
+        <button type="button" class="btn-compartir copiar" (click)="copiarLink()" [title]="linkCopiado ? '¡Copiado!' : 'Copiar link'" aria-label="Copiar link">
+          <i class="fas" [class.fa-link]="!linkCopiado" [class.fa-check]="linkCopiado"></i>
+        </button>
+        <button *ngIf="puedeCompartirNativo" type="button" class="btn-compartir mas" (click)="compartirNativo()" title="Más opciones" aria-label="Más opciones">
+          <i class="fas fa-share-alt"></i>
+        </button>
+      </div>
+      <small class="link-copiado" *ngIf="linkCopiado">✔ Link copiado</small>
+
+    </div>
 
   </div>
 

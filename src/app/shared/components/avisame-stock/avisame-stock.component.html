@@ -1,0 +1,45 @@
+<div class="avisame">
+  <button type="button" class="cerrar" (click)="cerrar()" aria-label="Cerrar">✕</button>
+
+  <ng-container *ngIf="!listo; else hecho">
+    <div class="icono">🔔</div>
+    <h3>Avisame cuando esté disponible</h3>
+    <p class="producto">{{ datos.producto }}<span *ngIf="datos.variante"> · {{ datos.variante }}</span></p>
+    <p class="explica">Dejanos tu WhatsApp y te escribimos apenas vuelva a entrar.</p>
+
+    <form (ngSubmit)="enviar()" autocomplete="on">
+      <label for="avNombre">Nombre</label>
+      <input id="avNombre" name="nombre" type="text" [(ngModel)]="nombre" maxlength="80" autocomplete="name" placeholder="Tu nombre">
+
+      <label for="avWhatsapp">WhatsApp</label>
+      <input id="avWhatsapp" name="whatsapp" type="tel" inputmode="tel" [(ngModel)]="whatsapp" autocomplete="tel"
+        placeholder="Ej: 11 2345 6789">
+      <small class="ayuda">Con código de área, sin 0 ni 15.</small>
+
+      <div *ngIf="error" class="error">{{ error }}</div>
+
+      <button type="submit" class="btn-avisar" [disabled]="enviando">
+        <span *ngIf="enviando" class="spinner-border spinner-border-sm"></span>
+        {{ enviando ? 'Guardando…' : 'Avisame' }}
+      </button>
+    </form>
+
+    <!-- Invitado: invitación a registrarse -->
+    <div *ngIf="!registrado" class="beneficios">
+      <strong>¿Todavía no tenés cuenta?</strong>
+      <ul>
+        <li>⭐ Sumás puntos con cada compra y los canjeás por descuentos.</li>
+        <li>📦 Seguís tus pedidos y compras desde "Mi cuenta".</li>
+        <li>⚡ Comprás más rápido: tus datos quedan guardados.</li>
+      </ul>
+      <button type="button" class="btn-cuenta" (click)="crearCuenta()">Crear mi cuenta / Ingresar</button>
+    </div>
+  </ng-container>
+
+  <ng-template #hecho>
+    <div class="icono">✅</div>
+    <h3>¡Listo, te avisamos!</h3>
+    <p class="explica">Cuando vuelva a entrar <strong>{{ datos.producto }}</strong>, te escribimos por WhatsApp.</p>
+    <button type="button" class="btn-avisar" (click)="cerrar()">Seguir mirando</button>
+  </ng-template>
+</div>

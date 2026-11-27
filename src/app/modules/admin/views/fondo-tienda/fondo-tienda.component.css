@@ -1,0 +1,24 @@
+.fondo-grilla { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(280px, 1.2fr); gap: 24px; margin-top: 16px; }
+@media (max-width: 860px) { .fondo-grilla { grid-template-columns: 1fr; } }
+.opciones-modo { display: flex; flex-direction: column; gap: 6px; }
+.opcion {
+  display: flex; align-items: center; gap: 8px; text-align: left; width: 100%;
+  padding: 8px 12px; border-radius: 10px; border: 1px solid #dfe3ea; background: #fff; font-size: .95rem;
+}
+.opcion small { color: #8a8f98; }
+.opcion .ico { width: 24px; text-align: center; }
+.opcion.activa { border-color: #204977; box-shadow: inset 3px 0 0 #204977; background: #f2f6fc; font-weight: 600; }
+.opcion:disabled { opacity: .5; cursor: not-allowed; }
+.subir { cursor: pointer; }
+.acciones { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+/* Vista previa: el mismo fondo que la tienda, dentro de un marco */
+.vista-marco { position: relative; overflow: hidden; height: 340px; border-radius: 12px; border: 1px solid #dfe3ea; background: #fff; isolation: isolate; }
+.vista-fondo { position: absolute; z-index: 0; pointer-events: none; }
+.vista-contenido { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; }
+.vista-barra { background: #204977; color: #fff; font-weight: 700; padding: 10px 14px; }
+.vista-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 18px; }
+.vista-card { background: #fff; border: 1px solid #e6e8ec; border-radius: 10px; padding: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.vista-foto { height: 80px; border-radius: 6px; background: #eef1f5; }
+.vista-linea { height: 8px; border-radius: 4px; background: #dfe3ea; margin-top: 8px; }
+.vista-linea.corta { width: 60%; }

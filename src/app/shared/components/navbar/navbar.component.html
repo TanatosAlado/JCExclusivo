@@ -15,12 +15,19 @@
 
     <!-- Íconos mobile -->
     <div *ngIf="(clienteActual$ | async) === null" class="d-flex d-lg-none ms-auto gap-2 align-items-center">
+      <!-- 🌙 Modo oscuro -->
+      <button type="button" class="btn-tema" (click)="tema.alternar()" [title]="(tema.oscuro$ | async) ? 'Modo claro' : 'Modo oscuro'" [attr.aria-label]="(tema.oscuro$ | async) ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'">
+        <i class="fa-solid" [class.fa-sun]="tema.oscuro$ | async" [class.fa-moon]="!(tema.oscuro$ | async)"></i>
+      </button>
       <a (click)="openIngreso(true)" class="btn btn-outline-warning btn-sm">Mayoristas</a>
       <i (click)="openIngreso(false)" class="fas fa-user text-white"></i>
       <i class="fas fa-shopping-cart text-white"></i>
     </div>
 
     <div *ngIf="(clienteActual$ | async) as cliente" class="d-flex d-lg-none ms-auto gap-2 align-items-center">
+      <button type="button" class="btn-tema" (click)="tema.alternar()" [title]="(tema.oscuro$ | async) ? 'Modo claro' : 'Modo oscuro'" [attr.aria-label]="(tema.oscuro$ | async) ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'">
+        <i class="fa-solid" [class.fa-sun]="tema.oscuro$ | async" [class.fa-moon]="!(tema.oscuro$ | async)"></i>
+      </button>
       <a *ngIf="cliente.id !== 'invitado'; else nombreInvitadoMovil" routerLink="/mi-cuenta" class="mi-cuenta-link me-1" title="Mi cuenta">
         <i class="fas fa-user-circle"></i><span class="nombre">{{ cliente.nombre }}</span>
       </a>
@@ -49,11 +56,9 @@
       <!-- Enlaces -->
       <div class="d-flex gap-3">
         <a routerLink="/inicio" class="nav-link text-white">Inicio</a>
-        <a routerLink="/productos" class="nav-link text-white">Productos</a>
+        <a routerLink="/productos" class="nav-link text-white" (click)="irAProductos()">Productos</a>
         <a *ngIf="cotizaHabilitado" routerLink="/cotiza-tu-usado" class="nav-link text-white">Cotizá tu usado</a>
-        <a *ngIf="cotizaReparacionHabilitado" routerLink="/cotiza-tu-reparacion" class="nav-link text-white">Cotizá tu reparación</a>
-        <a routerLink="/nosotros" class="nav-link text-white">Nosotros</a>
-        <a routerLink="/contacto" class="nav-link text-white">Contacto</a>
+        <a routerLink="/servicio-tecnico" class="nav-link text-white">Servicio técnico</a>
         <a (click)="abrirModalReparacion()" class="nav-link text-white">Reparación</a>
         <a *ngIf="usrAdmin" routerLink="/gestiones" class="nav-link" (click)="cerrarMenu()">Gestiones</a>
         <a *ngIf="usrAdmin && usrDespacho" routerLink="/despacho" class="nav-link">Despacho</a>
@@ -61,6 +66,11 @@
 
       <!-- Acciones -->
       <div class="d-flex gap-2 align-items-center">
+
+        <!-- 🌙 Modo oscuro -->
+        <button type="button" class="btn-tema" (click)="tema.alternar()" [title]="(tema.oscuro$ | async) ? 'Modo claro' : 'Modo oscuro'" [attr.aria-label]="(tema.oscuro$ | async) ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'">
+          <i class="fa-solid" [class.fa-sun]="tema.oscuro$ | async" [class.fa-moon]="!(tema.oscuro$ | async)"></i>
+        </button>
 
         <!-- Mostrar login solo si NO hay cliente -->
         <ng-container *ngIf="(clienteActual$ | async) === null">
@@ -101,11 +111,9 @@
   <div class="offcanvas-body d-flex flex-column gap-2">
     <!-- Cada opción cierra el menú (si no, quedaba abierto con el fondo gris) -->
     <a routerLink="/inicio" class="nav-link" (click)="cerrarMenu()">Inicio</a>
-    <a routerLink="/productos" class="nav-link" (click)="cerrarMenu()">Productos</a>
+    <a routerLink="/productos" class="nav-link" (click)="cerrarMenu(); irAProductos()">Productos</a>
     <a *ngIf="cotizaHabilitado" routerLink="/cotiza-tu-usado" class="nav-link" (click)="cerrarMenu()">Cotizá tu usado</a>
-    <a *ngIf="cotizaReparacionHabilitado" routerLink="/cotiza-tu-reparacion" class="nav-link" (click)="cerrarMenu()">Cotizá tu reparación</a>
-    <a routerLink="/nosotros" class="nav-link" (click)="cerrarMenu()">Nosotros</a>
-    <a routerLink="/contacto" class="nav-link" (click)="cerrarMenu()">Contacto</a>
+    <a routerLink="/servicio-tecnico" class="nav-link" (click)="cerrarMenu()">Servicio técnico</a>
     <ng-container *ngIf="(clienteActual$ | async) as cliente">
       <a *ngIf="cliente.id !== 'invitado'" routerLink="/mi-cuenta" class="nav-link" (click)="cerrarMenu()">Mi cuenta</a>
     </ng-container>

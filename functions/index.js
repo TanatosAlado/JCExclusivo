@@ -1,6 +1,8 @@
 /**
  * Funciones de Firebase de JC Exclusivo.
  *
+ * mpCrearPago / mpSincronizarPago / mpWebhook / mpVencerPedidos: Mercado Pago (ver mercadopago.js).
+ *
  * analyticsTienda: datos de Google Analytics para el panel "Analytics de la tienda" de Gestiones.
  *  - Solo para administradores con permiso de Dashboard (se controla acá, en el servidor).
  *  - Lee la propiedad de GA4 configurada en functions/configuracion.js (GA_PROPERTY_ID).
@@ -110,3 +112,13 @@ exports.analyticsTienda = onCall(
     return { ...datos, ahora, desdeCache: false };
   }
 );
+
+// 💳 Mercado Pago (pedidos web de minoristas): ver mercadopago.js
+const mercadoPago = require('./mercadopago');
+exports.mpCrearPago = mercadoPago.mpCrearPago;
+exports.mpSincronizarPago = mercadoPago.mpSincronizarPago;
+exports.mpWebhook = mercadoPago.mpWebhook;
+exports.mpVencerPedidos = mercadoPago.mpVencerPedidos;
+
+// 🖼️ Conversión de fotos viejas de productos y equipos al formato liviano: ver fotos.js
+exports.fotosOptimizar = require('./fotos').fotosOptimizar;

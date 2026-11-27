@@ -13,6 +13,7 @@ import { DetalleProductoComponent } from './views/productos/components/detalle-p
 import { ClientesEditarComponent } from './views/clientes/components/clientes-editar/clientes-editar.component';
 import { ClientesDetallesComponent } from './views/clientes/components/clientes-detalles/clientes-detalles.component';
 import { PedidosComponent } from './views/pedidos/pedidos.component';
+import { AvisosStockComponent } from './views/avisos-stock/avisos-stock.component';
 import { EmpresaComponent } from './views/empresa/empresa.component';
 import { GiftsComponent } from './views/gifts/gifts.component';
 import { TallerComponent } from './views/taller/taller.component';
@@ -42,6 +43,9 @@ import { TableroComponent } from './views/tablero/tablero.component';
 import { ArticulosOrdenComponent } from './views/taller/components/articulos-orden/articulos-orden.component';
 import { CajerosComponent } from './views/cajeros/cajeros.component';
 import { CuentasCorrientesComponent } from './views/cuentas-corrientes/cuentas-corrientes.component';
+import { SaldosFavorComponent } from './views/saldos-favor/saldos-favor.component';
+import { ImportarReparacionesComponent } from './views/importar-reparaciones/importar-reparaciones.component';
+import { FondoTiendaComponent } from './views/fondo-tienda/fondo-tienda.component';
 import { CreditosComponent } from './views/creditos/creditos.component';
 import { EquiposComponent } from './views/equipos/equipos.component';
 import { TasadorComponent } from './views/tasador/tasador.component';
@@ -57,6 +61,7 @@ import { PermisosUsuariosComponent } from './views/permisos-usuarios/permisos-us
 
 @NgModule({
   declarations: [
+    ImportarReparacionesComponent,
     AdminLayoutComponent,
     EncabezadoComponent,
     GestionesComponent,
@@ -101,11 +106,14 @@ import { PermisosUsuariosComponent } from './views/permisos-usuarios/permisos-us
     ArticulosOrdenComponent,
     CajerosComponent,
     CuentasCorrientesComponent,
+    SaldosFavorComponent,
+    FondoTiendaComponent,
     CreditosComponent,
     EquiposComponent,
     TasadorComponent,
     CotizadorReparacionesComponent,
     PermisosUsuariosComponent,
+    AvisosStockComponent,
   ],
   exports: [
     TicketsComponent, // se usa también dentro de Despacho

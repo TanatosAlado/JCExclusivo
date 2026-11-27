@@ -9,17 +9,31 @@ import { CobroReparacionesService, CobroReparacionError, METODOS_CON_DESCUENTO_R
 import { desgloseDeOrden, imputarCobroReparacion, repartirCobroOrdenes, sumarDesgloses } from '../../services/desglose-reparacion';
 import {
   METODOS_PAGO, METODO_CUENTA_CORRIENTE, MetodoPago, LineaPago, PagoVenta, calcularPagos, metodoResumen, nombreMetodo, textoPagos,
-  conDetalleTarjeta, MAX_DETALLE_PAGO, ResultadoPagos
+  conDetalleTarjeta, MAX_DETALLE_PAGO, ResultadoPagos, MAX_NOTA_VENTA, limpiarNota
 } from '../../services/pagos';
 import {
-  CalculoCredito, DatosCanje, MAX_DETALLE_CANJE, calcularCredito, PLANES_INICIALES, PlanCuotas, conInteres, datosFaltantes, mesCuota, textoVencimiento, validarCanje,
+  CalculoCredito, DatosCanje, MAX_DETALLE_CANJE, MedioDiferenciaCanje, diferenciaCanje, calcularCredito, PLANES_INICIALES, PlanCuotas, conInteres, datosFaltantes, mesCuota, textoVencimiento, validarCanje,
   SituacionCredito, situacionCredito, estadoCuota, faltaCuota, imputarCobroCuotas, cuotasObligatorias, alternarCuota,
   puedeTildarCuota, puedeDestildarCuota, CobroCuotas, estaBloqueado, ultimaCarta, fechaCorta,
   RECARGO_DIARIO, recargoPorAtraso, recargoRefinanciacion, calcularRefinanciacion, CalculoRefinanciacion
 } from '../../services/credito-casa';
 import { Credito, CreditoError, CreditosService, PagoCredito } from '../../services/creditos.service';
+import { CobroPedidosService, CobroPedidoError } from '../../services/cobro-pedidos.service';
+import {
+  CobroPedidoCalculado, calcularCobroPedido, cobradoEnDespacho, pagoTransferenciaConfirmada, textoBusquedaPedido, transferenciaConfirmada,
+  mercadoPagoAprobado, mercadoPagoEnRevision, pagoMercadoPagoConfirmado,
+  AgregadoPedido, AgregadosCalculados, calcularAgregados, precioAgregadoEnPesos
+} from '../../services/cobro-pedido';
+import { Cotizacion } from 'src/app/shared/utils/total-pedido';
+import { TEXTO_ESTADO_MP, TEXTO_ESTADO_PAGO } from 'src/app/shared/utils/pago-web';
+import { avisoNoListo, preparacionDe, progresoPreparacion, textoPreparacion } from 'src/app/shared/utils/preparacion-pedido';
 import { CuentaCorrienteService, CuentaCorrienteError, CuentaCorriente, MovimientoCuenta } from '../../services/cuenta-corriente.service';
-import { imputarFIFO, diasDesde } from '../../services/cuenta-corriente';
+import { imputarFIFO, diasDesde, textoSaldoCuenta } from '../../services/cuenta-corriente';
+import { SaldosFavorService, SaldoFavorError } from '../../services/saldos-favor.service';
+import {
+  AplicacionSaldoFavor, SaldoFavor, TipoSaldoFavor, etiquetaSaldo, nombreEstadoSaldo, numeroSaldoTexto, repartirSaldos, textoAplicaciones,
+  usable, validarSena
+} from '../../services/saldos-favor';
 import {
   MovimientosCajaService, MovimientoCaja, MovimientoCajaError, TipoMovimientoCaja,
   TIPOS_MOVIMIENTO, nombreTipoMovimiento, signoMovimiento
@@ -45,7 +59,7 @@ import {
 import { cotizacionEquipos } from 'src/app/shared/utils/equipos-tienda';
 import { TasadorService } from 'src/app/modules/admin/services/tasador.service';
 import { CotizadorReparacionesService } from 'src/app/modules/admin/services/cotizador-reparaciones.service';
-import { CotizacionReparacion, ModeloReparacion, PlantillaReparaciones, textoPesos as textoPesosRep } from 'src/app/shared/utils/cotizador-reparaciones';
+import { CotizacionReparacion, ModeloReparacion, PlantillaReparaciones, repartoParaOrden, textoPesos as textoPesosRep } from 'src/app/shared/utils/cotizador-reparaciones';
 import { AltaOrdenComponent } from 'src/app/modules/admin/views/taller/components/alta-orden/alta-orden.component';
 import { ModeloTasador, ResultadoTasacion, textoUSD } from 'src/app/shared/utils/tasador';
 
@@ -218,7 +232,30 @@ export class LayoutDespachoComponent implements OnInit, OnDestroy {
 
   // ===== 📲 Plan canje y 🏠 crédito de la casa (solo ventas con equipo) =====
   usaCanje = false;
-  canjeMonto: number | null = null;
+  /** 📲 Importe del canje tal como lo carga el cajero, en pesos o en dólares */
+  canjeImporte: number | null = null;
+  canjeMoneda: 'ARS' | 'USD' = 'ARS';
+
+  /** Dólar para el plan canje (y las señas en dólares): el dólar JC, el mismo de los equipos de la venta */
+  get dolarCanje(): number {
+    const d = Number(this.cotizacionEquipos);
+    return d > 0 ? d : 0;
+  }
+
+  /** Importe del canje en PESOS (si se cargó en dólares, convertido con el dólar JC) */
+  get canjeMonto(): number | null {
+    if (this.canjeImporte === null || this.canjeImporte === undefined || String(this.canjeImporte) === '') return null;
+    const n = Number(this.canjeImporte);
+    if (!isFinite(n)) return null;
+    return this.canjeMoneda === 'USD' ? Math.round(n * this.dolarCanje * 100) / 100 : n;
+  }
+  set canjeMonto(v: number | null) {
+    this.canjeImporte = v;
+    this.canjeMoneda = 'ARS';
+  }
+
+  /** 📲 Si el equipo vale más que la compra: cómo se le paga la diferencia al cliente */
+  canjeDiferenciaMedio: MedioDiferenciaCanje = 'efectivo';
   canjeDetalle = '';                      // solo si NO se da de alta el equipo (roto, para repuestos…)
   canjeAlta = true;                       // dar de alta el equipo usado (queda "En preparación")
   canjeEquipo: DatosEquipoCanje = this.canjeEquipoVacio();
@@ -236,6 +273,9 @@ export class LayoutDespachoComponent implements OnInit, OnDestroy {
   readonly capacidadesCanje = CAPACIDADES;
   readonly gradosCanje = GRADOS;
   ventaCredito = false;
+  /** 📝 Nota interna de la venta (se ve en Gestiones → Tickets, no se imprime) */
+  notaVenta = '';
+  readonly maxNotaVenta = MAX_NOTA_VENTA;
   creditoPrecio: number | null = null;    // precio de contado YA CON EL CANJE DESCONTADO, ajustado al cobrar (vacío = lista − canje)
   creditoEntrega: number | null = null;
   creditoCuotas: number | null = null;
@@ -317,7 +357,9 @@ export class LayoutDespachoComponent implements OnInit, OnDestroy {
     private equiposService: EquiposService,
     private creditos: CreditosService,
     private tasador: TasadorService,
-    private cotizadorReparaciones: CotizadorReparacionesService
+    private cotizadorReparaciones: CotizadorReparacionesService,
+    private cobroPedidos: CobroPedidosService,
+    private saldosFavor: SaldosFavorService
   ) { }
 
 
@@ -331,6 +373,7 @@ async ngOnInit() {
       if (this.repCajeroId && !this.cajeros.some(c => c.id === this.repCajeroId)) this.repCajeroId = null;
       if (this.ccCajeroId && !this.cajeros.some(c => c.id === this.ccCajeroId)) this.ccCajeroId = null;
       if (this.cuCajeroId && !this.cajeros.some(c => c.id === this.cuCajeroId)) this.cuCajeroId = null;
+      if (this.peCajeroId && !this.cajeros.some(c => c.id === this.peCajeroId)) this.peCajeroId = null;
     },
     error: e => console.error('Error cargando cajeros', e)
   });
@@ -1019,6 +1062,7 @@ abrirCaja(sucursalIdExistente?: string) {
     this.creditoTelefono = this.clienteActual.telefono || '';
     this.creditoDireccion = this.clienteActual.direccion || '';
     if (catCliente === 'mayorista') this.cargarSaldoCuenta(this.clienteActual);
+    this.cargarSaldosCliente(id);   // 💚 señas / notas de crédito vigentes
     await this.cambiarListaDePrecios(this.clienteActual.tipo);
   }
 
@@ -1098,6 +1142,106 @@ abrirCaja(sucursalIdExistente?: string) {
       console.warn('No se pudo consultar stock online, se usa la cache local:', err);
     }
     return producto;
+  }
+
+  // =====================================================
+  // 🔁 TRASPASO RÁPIDO ENTRE DEPÓSITOS (desde Despacho)
+  //    Venta minorista sin stock en la sucursal → trae de MAYORISTA.
+  //    Venta mayorista sin stock mayorista     → trae de la SUCURSAL actual.
+  // =====================================================
+
+  /** Stock del OTRO depósito (el que no se está usando para vender) para ofrecer traspaso */
+  stockParaTraspaso(producto: any): number {
+    if (!this.sucursalIdActual || !producto) return 0;
+    const otro: 'minorista' | 'mayorista' = this.tipoPrecio === 'minorista' ? 'mayorista' : 'minorista';
+    return this.getStockDisponible(producto, otro);
+  }
+
+  /** Nombre del depósito del que se trae (para los textos) */
+  get depositoOrigenTraspaso(): string {
+    return this.tipoPrecio === 'minorista' ? 'mayorista' : (this.selectedSucursal?.nombre || 'la sucursal');
+  }
+
+  /**
+   * Falta stock en el depósito con el que se vende pero hay en el otro: ofrece pasar unidades al instante.
+   * Devuelve el producto actualizado si se hizo el traspaso, o null si no (y muestra el aviso de siempre).
+   */
+  private async ofrecerTraspaso(producto: any, disponible: number, solicitado: number): Promise<any | null> {
+    const faltan = Math.max(1, solicitado - disponible);
+    const enOrigen = this.stockParaTraspaso(producto);
+    const sucursalId = this.sucursalIdActual;
+    const sucursal = this.selectedSucursal?.nombre || 'esta sucursal';
+    const haciaMayorista = this.tipoPrecio === 'mayorista';
+    const origen = haciaMayorista ? sucursal : 'mayorista';
+    const destino = haciaMayorista ? 'mayorista' : sucursal;
+
+    if (!sucursalId || enOrigen < faltan) {
+      this.avisarSinStock(producto.descripcion, disponible, solicitado > 1 ? solicitado : undefined);
+      return null;
+    }
+
+    const r = await Swal.fire({
+      title: `🔁 Pasar stock de ${origen}`,
+      html:
+        `<p style="margin-bottom:6px"><strong>${producto.descripcion}</strong></p>` +
+        `<p style="margin:0">En <strong>${destino}</strong> hay <strong>${disponible}</strong> · en <strong>${origen}</strong> hay <strong>${enOrigen}</strong>.</p>` +
+        `<p style="margin:10px 0 4px">¿Cuántas unidades pasás a ${destino}?</p>`,
+      input: 'number',
+      inputValue: String(faltan),
+      inputAttributes: { min: String(faltan), max: String(enOrigen), step: '1' },
+      showCancelButton: true,
+      confirmButtonText: 'Pasar y seguir',
+      cancelButtonText: 'Cancelar',
+      inputValidator: (v) => {
+        const n = Math.floor(Number(v));
+        if (!(n >= faltan)) return `Pasá al menos ${faltan}.`;
+        if (n > enOrigen) return `En ${origen} hay ${enOrigen}.`;
+        return null;
+      }
+    });
+    if (!r.isConfirmed) return null;
+    const cantidad = Math.floor(Number(r.value));
+
+    try {
+      const registro = await this.auditoria.armarRegistro({
+        accion: 'mover',
+        entidad: 'productos',
+        entidadId: producto.id,
+        descripcion: `Traspaso desde Despacho: ${cantidad} u. de "${producto.descripcion}" de ${origen} a ${destino}`,
+        extra: { cantidad, desde: origen, hacia: destino, sucursalId }
+      });
+      const ref = doc(this.firestore, 'productos', producto.id);
+      await runTransaction(this.firestore, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) throw new VentaError('El producto ya no existe.');
+        const data: any = snap.data();
+        const mayorista = Math.max(0, Number(data.stockMayorista) || 0);
+        const sucursales = this.normalizarStockSucursales(data.stockSucursales);
+        let entrada = sucursales.find(s => s.sucursalId === sucursalId);
+        if (!entrada) { entrada = { sucursalId, cantidad: 0 }; sucursales.push(entrada); }
+        const enSucursal = Math.max(0, entrada.cantidad);
+
+        if (haciaMayorista) {
+          if (enSucursal < cantidad) throw new VentaError(`En ${sucursal} quedan ${enSucursal} unidad(es).`);
+          entrada.cantidad = enSucursal - cantidad;
+          tx.update(ref, { stockMayorista: mayorista + cantidad, stockSucursales: sucursales });
+        } else {
+          if (mayorista < cantidad) throw new VentaError(`En mayorista quedan ${mayorista} unidad(es).`);
+          entrada.cantidad = enSucursal + cantidad;
+          tx.update(ref, { stockMayorista: mayorista - cantidad, stockSucursales: sucursales });
+        }
+        if (registro) this.auditoria.registrarEnTransaccion(tx, registro);
+      });
+    } catch (err: any) {
+      console.error('Error en traspaso entre depósitos:', err);
+      await Swal.fire('No se pudo pasar el stock', err?.message || 'Probá de nuevo.', 'error');
+      return null;
+    }
+
+    const actualizado = await this.obtenerProductoActualizado(producto);
+    Swal.fire({ toast: true, position: 'top-end', icon: 'success', timer: 2200, showConfirmButton: false,
+      title: `Pasaste ${cantidad} u. de ${origen} a ${destino}` });
+    return actualizado;
   }
 
   private avisarSinStock(nombre: string, disponible: number, solicitado?: number) {
@@ -1206,14 +1350,18 @@ abrirCaja(sucursalIdExistente?: string) {
 
     // 📦 Verificamos stock con el dato más fresco posible
     producto = await this.obtenerProductoActualizado(producto);
-    const stockDisponible = this.getStockDisponible(producto);
+    let stockDisponible = this.getStockDisponible(producto);
 
     const existente = this.carrito.find(item => item.productoId === producto.id);
     const cantidadSolicitada = (existente?.cantidad || 0) + 1;
 
     if (cantidadSolicitada > stockDisponible) {
-      this.avisarSinStock(producto.descripcion, stockDisponible, existente ? cantidadSolicitada : undefined);
-      return;
+      // 🔁 Si hay en el otro depósito (mayorista ↔ sucursal), se ofrece pasarlo al instante
+      const actualizado = await this.ofrecerTraspaso(producto, stockDisponible, cantidadSolicitada);
+      if (!actualizado) return;
+      producto = actualizado;
+      stockDisponible = this.getStockDisponible(producto);
+      if (cantidadSolicitada > stockDisponible) { this.avisarSinStock(producto.descripcion, stockDisponible, cantidadSolicitada); return; }
     }
 
     // 💵 Precio en ARS según la lista actual
@@ -1258,7 +1406,7 @@ abrirCaja(sucursalIdExistente?: string) {
     }
   }
 
-  editarCantidad(index: number, nuevaCantidad: number) {
+  async editarCantidad(index: number, nuevaCantidad: number) {
     const item = this.carrito[index];
     if (item.equipoId) {          // un equipo es una unidad única
       item.cantidad = 1;
@@ -1274,8 +1422,22 @@ abrirCaja(sucursalIdExistente?: string) {
 
     // 📦 No dejamos superar el stock disponible (salvo productos cargados a mano: no tienen stock)
     if (!item.manual && nuevaCantidad > item.stockDisponible) {
-      this.avisarSinStock(item.nombre, item.stockDisponible, nuevaCantidad);
-      nuevaCantidad = Math.max(item.stockDisponible, 1);
+      // 🔁 Si hay en el otro depósito (mayorista ↔ sucursal), se ofrece pasarlo al instante
+      let resuelto = false;
+      if (item.productoId) {
+        const producto = await this.obtenerProductoActualizado({ id: item.productoId, descripcion: item.nombre });
+        const disponible = this.getStockDisponible(producto);
+        const actualizado = nuevaCantidad > disponible
+          ? await this.ofrecerTraspaso(producto, disponible, nuevaCantidad)
+          : producto;
+        if (actualizado) {
+          item.stockDisponible = this.getStockDisponible(actualizado);
+          resuelto = nuevaCantidad <= item.stockDisponible;
+        }
+      } else {
+        this.avisarSinStock(item.nombre, item.stockDisponible, nuevaCantidad);
+      }
+      if (!resuelto) nuevaCantidad = Math.max(item.stockDisponible, 1);
     }
 
     this.carrito[index].cantidad = nuevaCantidad;
@@ -1291,8 +1453,19 @@ abrirCaja(sucursalIdExistente?: string) {
   }
 
   eliminarDelCarrito(index: number) {
-    this.carrito.splice(index, 1);
+    const [quitado] = this.carrito.splice(index, 1);
     this.calcularTotal();
+    // 💚 Si era el equipo que reserva una seña elegida, esa seña deja de usarse en esta venta
+    if (quitado?.equipoId) {
+      const antes = this.saldosElegidos.length;
+      this.saldosElegidos = this.saldosElegidos.filter(s => s.equipo?.id !== quitado.equipoId);
+      if (this.saldosElegidos.length < antes) this.mostrarErrorPago = false;
+    }
+    // Sin nada en el carrito no hay qué descontar
+    if (!this.carrito.length) {
+      this.saldosElegidos = [];
+      this.mostrarBuscarSaldo = false;
+    }
   }
 
   calcularTotal() {
@@ -1333,6 +1506,20 @@ abrirCaja(sucursalIdExistente?: string) {
     }
     const saldoPrevio = Number(cliente?.saldoCuenta) || 0;
 
+    // 💚 Señas / notas de crédito que se usan (se vuelven a validar dentro de la transacción)
+    const aplicacionesSaldos = this.aplicacionesSaldos;
+    const totalSaldos = Math.round(aplicacionesSaldos.reduce((a, x) => a + x.importe, 0) * 100) / 100;
+    // 📲 Diferencia del canje que queda a favor del cliente
+    const medioDif = resumen.canje?.diferencia?.medio || null;
+    if (medioDif === 'cuentacorriente' && !this.puedeDiferenciaACuenta) {
+      await Swal.fire('Plan canje', 'La diferencia a cuenta corriente es solo para clientes mayoristas identificados.', 'warning');
+      return;
+    }
+    if (medioDif === 'notacredito' && !this.puedeDiferenciaNotaCredito) {
+      await Swal.fire('Plan canje', 'Para la nota de crédito tiene que haber un cliente minorista identificado.', 'warning');
+      return;
+    }
+
     // ✅ CONFIRMACIÓN con detalle de descuentos
     const filas: string[] = [];
     if (resumen.descuentoCupon > 0) filas.push(`Cupón ${this.cuponAplicado?.codigo || ''}: -${this.formatearMoneda(resumen.descuentoCupon)}`);
@@ -1343,8 +1530,10 @@ abrirCaja(sucursalIdExistente?: string) {
     }
     if (resumen.puntosASumar > 0) filas.push(`El cliente suma ${resumen.puntosASumar} puntos`);
     // El canje va aparte (arriba del total): acá solo cómo paga
-    const pagosDinero = resumen.pagos.filter(p => p.metodo !== 'canje');
-    const detallePagos = pagosDinero.length > 1
+    const pagosDinero = resumen.pagos.filter(p => p.metodo !== 'canje' && p.metodo !== 'saldofavor');
+    const detallePagos = !pagosDinero.length
+      ? `<div class="small text-muted">${totalSaldos > 0 ? `Lo cubre${resumen.canje ? 'n el plan canje y' : ''} la seña / nota de crédito` : 'Lo cubre todo el plan canje'}</div>`
+      : pagosDinero.length > 1
       ? `<div class="mt-2 small text-start d-inline-block">${pagosDinero
           .map(p => `${nombreMetodo(p.metodo)}: <strong>${this.formatearMoneda(p.monto)}</strong>${this.textoOperacion(p)}`).join('<br>')}</div>`
       : `<div class="small text-muted">${nombreMetodo(pagosDinero[0]?.metodo)}${this.textoOperacion(pagosDinero[0])}</div>`;
@@ -1355,7 +1544,8 @@ abrirCaja(sucursalIdExistente?: string) {
         <div style="font-size: 16px;">
           <div class="text-muted">Lista ${this.tipoPrecio.toUpperCase()} · Subtotal ${this.formatearMoneda(resumen.subtotal)}</div>
           ${filas.map(f => `<div class="small">${f}</div>`).join('')}
-          ${resumen.canje ? `<div class="small">📲 Plan canje: -${this.formatearMoneda(resumen.canje.monto)}</div>` : ''}
+          ${resumen.canje ? `<div class="small">📲 Plan canje: -${this.formatearMoneda(resumen.canje.monto)}${resumen.canje.moneda === 'USD' ? ` <small>(US$ ${Number(resumen.canje.montoOriginal).toLocaleString('es-AR')} × ${this.formatearMoneda(resumen.canje.cotizacion)})</small>` : ''}</div>` : ''}
+          ${aplicacionesSaldos.map(a => `<div class="small">💚 ${this.escaparHtml(etiquetaSaldo(a))}: -${this.formatearMoneda(a.importe)}${a.saldoPosterior > 0.004 ? ` <small>(le quedan ${this.formatearMoneda(a.saldoPosterior)})</small>` : ''}</div>`).join('')}
           <div class="mt-2">Total a pagar${resumen.credito ? ' (entrega + cuotas)' : ''}:</div>
           <strong style="font-size: 22px;">${this.formatearMoneda(this.totalAPagar)}</strong>
           ${detallePagos}
@@ -1363,9 +1553,13 @@ abrirCaja(sucursalIdExistente?: string) {
             `<strong>Vuelto: ${this.formatearMoneda(this.vuelto)}</strong></div>` : ''}
           ${aCuenta > 0 ? `<div class="mt-2 p-2" style="background:#fff8e1;border-radius:6px;font-size:15px">
             📒 Queda a cuenta corriente: <strong>${this.formatearMoneda(aCuenta)}</strong><br>
-            <small>Deuda de ${this.escaparHtml(cliente?.nombre)}: ${this.formatearMoneda(saldoPrevio)} → <strong>${this.formatearMoneda(saldoPrevio + aCuenta)}</strong></small>
+            <small>${this.escaparHtml(cliente?.nombre)}: ${this.textoSaldo(saldoPrevio)} → <strong>${this.textoSaldo(saldoPrevio + aCuenta)}</strong></small>
           </div>` : ''}
           ${resumen.canje ? `<div class="mt-2 small">📲 Plan canje: <strong>${this.formatearMoneda(resumen.canje.monto)}</strong> · ${this.escaparHtml(resumen.canje.detalle)}</div>` : ''}
+          ${resumen.canje?.diferencia ? `<div class="mt-2 p-2" style="background:#e8f5e9;border-radius:6px;font-size:15px">
+            💸 Diferencia a favor del cliente: <strong>${this.formatearMoneda(resumen.canje.diferencia.monto)}</strong>
+            ${this.textoMedioDiferencia(resumen.canje.diferencia.medio)}
+          </div>` : ''}
           ${resumen.credito ? this.htmlConfirmacionCredito(resumen.credito) : ''}
           <div class="mt-2 small">Cobra: <strong>${this.escaparHtml(nombreCajero(cajero))}</strong></div>
         </div>
@@ -1392,6 +1586,8 @@ abrirCaja(sucursalIdExistente?: string) {
     const venta = {
       fecha: new Date().toISOString(),
       tipoPrecio: this.tipoPrecio,
+      // 💵 Dólar de la venta (equivalente en US$ del ticket): el de los equipos si hay en USD, si no el de la empresa
+      dolar: this.hayEquiposEnDolares && this.cotizacionEquipos > 1 ? this.cotizacionEquipos : (Number(this.dolar) > 1 ? Number(this.dolar) : null),
       cliente: cliente
         ? { id: cliente.id, dni: cliente.dni, nombre: cliente.nombre, tipo: cliente.tipo }
         : null,
@@ -1446,11 +1642,14 @@ abrirCaja(sucursalIdExistente?: string) {
       cajaId: cajaActiva.id,
       usuario: this.auditoria.getUsuarioActual(), // sesión con la que se hizo la venta
       cajero: cajeroParaVenta(cajero),            // quién la cobró
+      nota: limpiarNota(this.notaVenta) || null,  // 📝 interna (no se imprime)
       nroTicket: null as number | null,           // se asigna dentro de la transacción
       // Parte a cuenta corriente: importe y saldo del cliente antes/después (se completa en la transacción)
       cuentaCorriente: null as { importe: number; saldoAnterior: number; saldoPosterior: number } | null,
       // 📲 Equipo usado recibido como parte de pago
-      canje: resumen.canje,
+      canje: resumen.canje as any,
+      // 💚 Señas / notas de crédito usadas (cuánto de cada una)
+      saldosFavor: aplicacionesSaldos.length ? aplicacionesSaldos : null,
       // 🏠 Crédito de la casa (el detalle y el seguimiento están en Creditos/{id de la venta})
       credito: resumen.credito ? {
         creditoId: '',
@@ -1475,6 +1674,12 @@ abrirCaja(sucursalIdExistente?: string) {
 
     // Registro de auditoría: se guarda en la MISMA transacción que la venta
     const ventaRef = doc(collection(this.firestore, 'Ventas'));
+    // 💵 Equipos cobrados en efectivo: esa plata no queda en el cajón → retiro automático (en la misma transacción)
+    const retiroEquipos = this.calcularRetiroEquipos(resumen);
+    const movRetiroRef = retiroEquipos.importe > 0 ? doc(collection(this.firestore, 'MovimientosCaja')) : null;
+    if (movRetiroRef) {
+      (venta as any).retiroAutomatico = { movimientoId: movRetiroRef.id, importe: retiroEquipos.importe, vuelto: retiroEquipos.vuelto };
+    }
     if (venta.credito) venta.credito.creditoId = ventaRef.id;
     // 🏠 Crédito: datos de contacto (se guardan en el cliente si los corrigieron)
     const contactoCredito = venta.credito && cliente ? {
@@ -1494,7 +1699,10 @@ abrirCaja(sucursalIdExistente?: string) {
       entidad: 'Ventas',
       entidadId: ventaRef.id,
       descripcion: `Venta local por ${this.formatearMoneda(resumen.totalFinal)} (${this.textoPagosResumen(resumen)}, lista ${this.tipoPrecio})` +
-        (cliente ? ` a ${cliente.nombre}` : '') + ` · cobró ${nombreCajero(cajero)}`,
+        (cliente ? ` a ${cliente.nombre}` : '') + ` · cobró ${nombreCajero(cajero)}` +
+        (resumen.canje?.diferencia ? ` · 💸 diferencia del plan canje a favor del cliente: ${this.formatearMoneda(resumen.canje.diferencia.monto)} ` +
+          `(${resumen.canje.diferencia.medio})` : '') +
+        (aplicacionesSaldos.length ? ` · 💚 usó ${textoAplicaciones(aplicacionesSaldos)} (${this.formatearMoneda(totalSaldos)})` : ''),
       extra: {
         total: resumen.totalFinal,
         pagos: resumen.pagos.map(p => `${p.metodo}: ${p.monto}${p.detalle ? ` (${p.detalle})` : ''}`),
@@ -1502,6 +1710,7 @@ abrirCaja(sucursalIdExistente?: string) {
         descuentosModificados: this.mediosConDescuento.filter(m => this.descuentoModificado(m))
           .map(m => `${m}: ${this.porcentajeConfigurado(m)}% → ${this.porcentajeDeMetodo(m)}%`),
         cajero: nombreCajero(cajero),
+        nota: venta.nota,
         items: venta.items.map((i: any) => `${i.cantidad} x ${i.nombre} @ ${i.precioUnitario}${i.manual ? ' (cargado a mano, sin stock)' : ''}${i.equipoId ? ` (equipo IMEI ${i.equipo?.imei})` : ''}`),
         descuentoEquipos: resumen.descuentoEquipos ? `${resumen.porcentajeEquipos}%: ${resumen.descuentoEquipos}` : null,
         canje: resumen.canje ? `${resumen.canje.monto} (${resumen.canje.detalle})` : null,
@@ -1521,11 +1730,24 @@ abrirCaja(sucursalIdExistente?: string) {
     const cuponRef = cupon?.id ? doc(this.firestore, 'Cupones', cupon.id) : null;
     const cajaRef = doc(this.firestore, 'Cajas', cajaActiva.id);
     const cuentaRef = aCuenta > 0 && cliente ? this.cuentasCorrientes.refCuenta(cliente.id) : null;
-    const clienteCuentaRef = aCuenta > 0 && cliente ? doc(this.firestore, 'Clientes', cliente.id) : null;
+    const difACuenta = medioDif === 'cuentacorriente' && cliente?.id ? resumen.canje!.diferencia!.monto : 0;
+    const clienteCuentaRef = (aCuenta > 0 || difACuenta > 0) && cliente ? doc(this.firestore, 'Clientes', cliente.id) : null;
+    // 📲 Diferencia del canje a la cuenta corriente: primero cancela deuda (compras más viejas), el resto queda a favor
+    let pendientesAbono: MovimientoCuenta[] = [];
+    if (difACuenta > 0 && cliente) {
+      try {
+        pendientesAbono = await this.cuentasCorrientes.comprasPendientes(cliente.id);
+      } catch (e: any) {
+        await Swal.fire('Error', 'No se pudo leer la cuenta corriente del cliente. ' + (e?.message || ''), 'error');
+        return;
+      }
+    }
+    const contadorNotasRef = medioDif === 'notacredito' ? this.saldosFavor.refContador('notacredito') : null;
 
     // 💾 Una sola transacción: stock + puntos + cupón + venta.
     // Si algo falla (stock, puntos, cupón), no se guarda NADA.
     const productosActualizados: any[] = [];
+    let equiposLiberados: string[] = [];
     this.procesandoVenta = true;
 
     try {
@@ -1556,6 +1778,10 @@ abrirCaja(sucursalIdExistente?: string) {
           const imeiSnap = imeiRef ? await tx.get(imeiRef) : null;
           lecturasEquipos.push({ item, ref, imeiRef, data, imeiData: imeiSnap?.exists() ? imeiSnap.data() : null });
         }
+        // 💚 Señas / notas de crédito: tienen que seguir vigentes y con saldo
+        const lecturasSaldos = aplicacionesSaldos.length ? await this.saldosFavor.leerParaVenta(tx, aplicacionesSaldos) : [];
+        const lecturaAbono = difACuenta > 0 && cliente ? await this.cuentasCorrientes.leerParaAbono(tx, cliente.id, pendientesAbono) : null;
+        const contadorNotasSnap = contadorNotasRef ? await tx.get(contadorNotasRef) : null;
         // 📲 El IMEI del equipo del canje no puede estar cargado en otro equipo
         const imeiCanjeSnap = imeiCanjeRef ? await tx.get(imeiCanjeRef) : null;
         if (imeiCanjeSnap?.exists()) {
@@ -1563,7 +1789,14 @@ abrirCaja(sucursalIdExistente?: string) {
           throw new VentaError(`El IMEI del equipo del plan canje ya está cargado en otro equipo${otro?.modelo ? ` (${otro.modelo})` : ''}. ` +
             'Revisalo o destildá "Dar de alta el equipo".');
         }
-        const equiposNoDisponibles = lecturasEquipos.filter(l => !l.data || l.data.estado !== 'disponible');
+        // Un equipo reservado solo se vende usando la seña que lo reserva
+        const equiposNoDisponibles = lecturasEquipos.filter(l => !l.data ||
+          (l.data.estado !== 'disponible' && !SaldosFavorService.puedeVenderReservado(l.data, aplicacionesSaldos)));
+        const reservado = equiposNoDisponibles.find(l => l.data?.estado === 'reservado');
+        if (reservado) {
+          throw new VentaError(`${reservado.item.nombre} está reservado por la seña Nº ${numeroSaldoTexto(reservado.data.reserva?.numero)}` +
+            ` (${reservado.data.reserva?.cliente || 'otro cliente'}). Para venderlo, usá esa seña en la venta.`);
+        }
         if (equiposNoDisponibles.length) {
           throw new VentaError(`Ya no está disponible: ${equiposNoDisponibles.map(l => l.item.nombre).join(', ')}. ` +
             'Sacalo del carrito (pudo haberse vendido desde otra caja o la tienda).');
@@ -1573,7 +1806,9 @@ abrirCaja(sucursalIdExistente?: string) {
         if (clienteCuentaRef) {
           const datosCliente: any = clienteCuentaSnap?.exists() ? clienteCuentaSnap.data() : null;
           if (!datosCliente || datosCliente.esMayorista !== true) {
-            throw new VentaError('El cliente ya no es mayorista: no puede comprar a cuenta corriente.');
+            throw new VentaError(aCuenta > 0
+              ? 'El cliente ya no es mayorista: no puede comprar a cuenta corriente.'
+              : 'El cliente ya no es mayorista: la diferencia del canje no puede ir a su cuenta corriente.');
           }
         }
 
@@ -1669,6 +1904,7 @@ abrirCaja(sucursalIdExistente?: string) {
         for (const l of lecturasEquipos) {
           tx.update(l.ref, {
             estado: 'vendido',
+            ...(l.data?.estado === 'reservado' ? { reserva: null } : {}),   // 💚 se vende con su seña
             venta: {
               ventaId: ventaRef.id,
               nroTicket: venta.nroTicket,
@@ -1769,13 +2005,68 @@ abrirCaja(sucursalIdExistente?: string) {
           }
         }
 
+        // 💚 Señas / notas de crédito usadas: se descuenta su saldo
+        if (lecturasSaldos.length) {
+          const vendidos = new Set<string>(lecturasEquipos.map(l => l.item.equipoId));
+          equiposLiberados = this.saldosFavor.escribirEnVenta(tx, lecturasSaldos,
+            { ventaId: ventaRef.id, nroTicket: venta.nroTicket, fecha: venta.fecha }, vendidos);
+        }
+
+        // 📲 Diferencia del canje que queda a favor del cliente
+        if (lecturaAbono && cliente && venta.canje?.diferencia) {
+          const r = this.cuentasCorrientes.escribirAbono(tx, lecturaAbono, {
+            cliente: { id: cliente.id, nombre: cliente.nombre, dni: cliente.dni },
+            ventaId: ventaRef.id, nroTicket: venta.nroTicket, fecha: venta.fecha, importe: difACuenta,
+            detalle: `Diferencia plan canje: ${String(venta.canje.detalle || '').slice(0, 80)}`,
+            sucursalId: venta.sucursalId || null, cajaId: venta.cajaId, usuario: venta.usuario, cajero: venta.cajero
+          });
+          venta.canje = { ...venta.canje, diferencia: { ...venta.canje.diferencia, cuentaCorriente: r } };
+          if (registroAuditoria) registroAuditoria.descripcion += ` · 📒 ${this.formatearMoneda(difACuenta)} a la cuenta corriente (${this.textoSaldo(r.saldoPosterior)})`;
+        }
+        if (contadorNotasRef && cliente && venta.canje?.diferencia) {
+          const nc = this.saldosFavor.escribirNotaCredito(tx, contadorNotasSnap, {
+            ventaId: ventaRef.id, nroTicket: venta.nroTicket, fecha: venta.fecha, importe: venta.canje.diferencia.monto,
+            cliente: { id: cliente.id, nombre: cliente.nombre, dni: cliente.dni ?? null, telefono: cliente.telefono || '', tipo: cliente.tipo },
+            detalle: `Diferencia del plan canje (ticket ${String(venta.nroTicket).padStart(8, '0')}): ${String(venta.canje.detalle || '')}`,
+            sucursalId: venta.sucursalId || null, cajaId: venta.cajaId, usuario: venta.usuario, cajero: venta.cajero
+          });
+          venta.canje = { ...venta.canje, diferencia: { ...venta.canje.diferencia, notaCredito: nc } };
+          if (registroAuditoria) registroAuditoria.descripcion += ` · 🧾 nota de crédito Nº ${numeroSaldoTexto(nc.numero)}`;
+        }
+
         tx.set(ventaRef, venta);
+
+        // 💵 Retiro automático de lo cobrado en efectivo por equipos (+ el vuelto, que salió del cajón)
+        if (movRetiroRef) {
+          const nro = venta.nroTicket != null ? String(venta.nroTicket).padStart(8, '0') : '';
+          tx.set(movRetiroRef, {
+            cajaId: cajaActiva.id,
+            sucursalId: cajaActiva.sucursalId,
+            tipo: 'retiro',
+            importe: retiroEquipos.importe,
+            motivo: `Retiro automático: equipo cobrado en efectivo${nro ? ` · ticket #${nro}` : ''}`,
+            proveedor: '',
+            observaciones: retiroEquipos.vuelto > 0
+              ? `Equipo ${this.formatearMoneda(retiroEquipos.importe - retiroEquipos.vuelto)} + vuelto ${this.formatearMoneda(retiroEquipos.vuelto)} dado de la caja (pagó con ${this.formatearMoneda(Number(venta.efectivoRecibido) || 0)})`
+              : '',
+            fecha: venta.fecha,
+            usuario: venta.usuario,
+            anulado: false,
+            corrigeA: null,
+            automatico: true,
+            venta: { ventaId: ventaRef.id, nroTicket: venta.nroTicket ?? null },
+            creadoEn: serverTimestamp()
+          });
+          if (registroAuditoria) registroAuditoria.descripcion += ` · 💵 retiro automático ${this.formatearMoneda(retiroEquipos.importe)} (equipo en efectivo)`;
+        }
+
         this.auditoria.registrarEnTransaccion(tx, registroAuditoria);
 
-        // Contador de ventas de la caja (sirve para controlar el cierre)
-        if (typeof datosCaja.cantidadVentas === 'number') {
-          tx.update(cajaRef, { cantidadVentas: datosCaja.cantidadVentas + 1 });
-        }
+        // Contadores de la caja (sirven para controlar el cierre)
+        const cambiosCaja: any = {};
+        if (typeof datosCaja.cantidadVentas === 'number') cambiosCaja.cantidadVentas = datosCaja.cantidadVentas + 1;
+        if (movRetiroRef) cambiosCaja.cantidadMovimientos = (Number(datosCaja.cantidadMovimientos) || 0) + 1;
+        if (Object.keys(cambiosCaja).length) tx.update(cajaRef, cambiosCaja);
       });
     } catch (err: any) {
       if (err instanceof StockInsuficienteError) {
@@ -1792,7 +2083,7 @@ abrirCaja(sucursalIdExistente?: string) {
           const item = this.carrito.find(i => i.productoId === f.productoId);
           if (item) item.stockDisponible = f.disponible;
         }
-      } else if (err instanceof VentaError || err instanceof CuentaCorrienteError) {
+      } else if (err instanceof VentaError || err instanceof CuentaCorrienteError || err instanceof SaldoFavorError) {
         await Swal.fire('No se registró la venta', err.message, 'warning');
         if (err.message.startsWith('La caja de esta sucursal está cerrada')) {
           this.cajaService.clearCajaActiva();
@@ -1819,6 +2110,10 @@ abrirCaja(sucursalIdExistente?: string) {
       html: (venta.vuelto !== null && venta.vuelto !== undefined
           ? `<div style="font-size:22px;margin-bottom:8px">Vuelto: <strong>${this.formatearMoneda(venta.vuelto)}</strong></div>`
           : '') +
+        ((venta as any).retiroAutomatico
+          ? `<div style="margin-bottom:8px;padding:8px;border-radius:8px;background:#fff8e6">💵 <strong>Retiro automático: ${this.formatearMoneda((venta as any).retiroAutomatico.importe)}</strong><br>
+             <small>Es el efectivo del equipo${(venta as any).retiroAutomatico.vuelto > 0 ? ' (incluye el vuelto que salió de la caja)' : ''}: sacalo del cajón y entregalo. Ya quedó registrado como retiro.</small></div>`
+          : '') +
         (venta.canje?.equipoId
           ? `<div style="margin-bottom:8px">📲 El equipo del plan canje quedó cargado <strong>En preparación</strong><br>
              <small>Cuando tengas tiempo, cargale fotos y precios en Gestiones → Equipos y publicalo.</small></div>`
@@ -1828,9 +2123,21 @@ abrirCaja(sucursalIdExistente?: string) {
             `${this.formatearMoneda(venta.credito.cuotas[0]?.importe)}</strong><br>
              <small>La primera vence del ${this.escaparHtml(textoVencimiento(venta.credito.cuotas[0]))}. El plan de pagos sale en el ticket.</small></div>`
           : '') +
+        (venta.saldosFavor?.length
+          ? `<div style="margin-bottom:8px">💚 Se usó ${this.escaparHtml(textoAplicaciones(venta.saldosFavor))}` +
+            (equiposLiberados.length ? `<br><small>Volvió a estar disponible: ${this.escaparHtml(equiposLiberados.join(', '))}</small>` : '') + '</div>'
+          : '') +
+        ((venta.canje as any)?.diferencia?.notaCredito
+          ? `<div style="margin-bottom:8px">🧾 Nota de crédito Nº <strong>${numeroSaldoTexto((venta.canje as any).diferencia.notaCredito.numero)}</strong> por ` +
+            `<strong>${this.formatearMoneda((venta.canje as any).diferencia.monto)}</strong> a favor de ${this.escaparHtml(cliente?.nombre)}. Sale en el ticket.</div>`
+          : '') +
+        ((venta.canje as any)?.diferencia?.cuentaCorriente
+          ? `<div style="margin-bottom:8px">📒 La diferencia del canje quedó en la cuenta corriente: ` +
+            `<strong>${this.textoSaldo((venta.canje as any).diferencia.cuentaCorriente.saldoPosterior)}</strong></div>`
+          : '') +
         (venta.cuentaCorriente
           ? `<div style="margin-bottom:8px">📒 Quedó a cuenta corriente: <strong>${this.formatearMoneda(venta.cuentaCorriente.importe)}</strong><br>
-             Deuda de ${this.escaparHtml(cliente?.nombre)}: <strong>${this.formatearMoneda(venta.cuentaCorriente.saldoPosterior)}</strong></div>`
+             ${this.escaparHtml(cliente?.nombre)}: <strong>${this.textoSaldo(venta.cuentaCorriente.saldoPosterior)}</strong></div>`
           : '') +
         (resumen.puntosASumar > 0
           ? `La venta fue registrada. ${cliente?.nombre} sumó ${resumen.puntosASumar} puntos.`
@@ -1862,6 +2169,10 @@ abrirCaja(sucursalIdExistente?: string) {
     this.cajeroId = null;            // la próxima venta vuelve a pedir el cajero
     this.pagaCon = null;
     this.detalleTarjeta = '';
+    this.notaVenta = '';
+    this.saldosElegidos = [];
+    this.saldosCliente = [];
+    this.mostrarBuscarSaldo = false;
     this.descuentoManual = { efectivo: null, transferencia: null };
     this.descuentoEquipos = null;
     this.dolarEquipos = null;          // la próxima venta arranca con el dólar de la empresa
@@ -1955,6 +2266,24 @@ abrirCaja(sucursalIdExistente?: string) {
   // =====================================================
 
   /** Importe a cobrar en efectivo (con descuento), 0 si no paga en efectivo */
+  /**
+   * 💵 Cuánto se retira solo al cobrar equipos en efectivo:
+   *  - la parte del efectivo que paga los equipos (precio con su descuento y menos el plan canje),
+   *  - más el vuelto: si pagó con más (ej. US$ 1.000) y se le dio vuelto, ese vuelto salió del cajón.
+   * Los productos pagados en efectivo quedan en la caja.
+   */
+  private calcularRetiroEquipos(resumen: any): { importe: number; vuelto: number } {
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    const efectivo = this.montoEfectivo;
+    const subtotalEquipos = Number(resumen?.subtotalEquipos) || 0;
+    if (!(efectivo > 0) || !(subtotalEquipos > 0)) return { importe: 0, vuelto: 0 };
+    const equiposNeto = Math.max(0, subtotalEquipos - (Number(resumen.descuentoEquipos) || 0) - (Number(resumen.canje?.monto) || 0));
+    const parteEquipos = Math.min(efectivo, equiposNeto);
+    if (!(parteEquipos > 0)) return { importe: 0, vuelto: 0 };
+    const vuelto = Math.max(0, Number(this.vuelto) || 0);
+    return { importe: r2(parteEquipos + vuelto), vuelto: r2(vuelto) };
+  }
+
   get montoEfectivo(): number {
     const r = this.resumen;
     if (r.errorPago) return 0;
@@ -2609,6 +2938,381 @@ abrirCaja(sucursalIdExistente?: string) {
   }
 
   // =====================================================
+  // 🛍️ COBRO DE PEDIDOS WEB
+  //  - Al precio del pedido (el total que vio el cliente en la web), sin tocar stock ni puntos.
+  //  - Se cobra solo (no se mezcla con el carrito de la venta).
+  //  - El pedido pasa a Finalizados; si se anula el ticket, vuelve a pendientes.
+  // =====================================================
+
+  mostrarCobroPedido = false;
+  peCargando = false;
+  peError: string | null = null;
+  /** Pedidos pendientes con su total ya calculado (en pesos) */
+  pePedidos: { pedido: any; calculo: CobroPedidoCalculado; cobrado: boolean; texto: string; listo: boolean; prep: string }[] = [];
+  peFiltro = '';
+  peElegido: { pedido: any; calculo: CobroPedidoCalculado; cobrado: boolean; texto: string; listo: boolean; prep: string } | null = null;
+  peLineas: LineaPago[] = [{ metodo: null, monto: null }];
+  pePagaCon: number | null = null;
+  peDetalleTarjeta = '';
+  peCajeroId: string | null = null;
+  peCobrando = false;
+  readonly textoEstadoPagoWeb = TEXTO_ESTADO_PAGO;
+  readonly textoEstadoMPWeb = TEXTO_ESTADO_MP;
+  private peCacheFiltro: { filtro: string; base: any[]; lista: any[] } = { filtro: '', base: [], lista: [] };
+
+  /** Cotización para los pedidos viejos que no guardaron la suya (los nuevos traen la del pedido) */
+  private get cotizacionPedidos(): Cotizacion {
+    return { dolar: Number(this.dolar) > 1 ? Number(this.dolar) : 0, dolarJC: Number(this.dolarJC) > 1 ? Number(this.dolarJC) : 0 };
+  }
+
+  async abrirCobroPedido() {
+    if (!this.cajaActiva) return;
+    this.mostrarCobroPedido = true;
+    this.peFiltro = '';
+    this.peElegido = null;
+    await this.cargarPedidosWeb();
+  }
+
+  cerrarCobroPedido() {
+    if (this.peCobrando) return;
+    this.mostrarCobroPedido = false;
+  }
+
+  async cargarPedidosWeb() {
+    this.peCargando = true;
+    this.peError = null;
+    try {
+      const cot = this.cotizacionPedidos;
+      // 📦 Los "Listos para facturar" van primero (y se resaltan); el resto, del más nuevo al más viejo
+      this.pePedidos = (await this.cobroPedidos.pendientes()).map(p => {
+        const prep = preparacionDe(p);
+        const { tildados, total } = progresoPreparacion(p);
+        return {
+          pedido: p,
+          calculo: calcularCobroPedido(p, cot),
+          cobrado: cobradoEnDespacho(p),
+          texto: textoBusquedaPedido(p),
+          listo: prep.estado === 'listo',
+          prep: textoPreparacion(prep.estado) + (prep.estado === 'preparacion' && total ? ` · ${tildados}/${total}` : '')
+        };
+      }).sort((a, b) => Number(b.listo) - Number(a.listo));
+    } catch (err: any) {
+      console.error('No se pudieron leer los pedidos pendientes:', err);
+      this.peError = 'No se pudieron leer los pedidos pendientes. ' + (err?.message || '');
+      this.pePedidos = [];
+    } finally {
+      this.peCargando = false;
+    }
+  }
+
+  /** Lista filtrada (memo: siempre el mismo array mientras no cambie el filtro o la lista) */
+  get pePedidosFiltrados() {
+    const filtro = String(this.peFiltro || '').trim().toLowerCase();
+    if (this.peCacheFiltro.filtro !== filtro || this.peCacheFiltro.base !== this.pePedidos) {
+      this.peCacheFiltro = {
+        filtro,
+        base: this.pePedidos,
+        lista: filtro ? this.pePedidos.filter(x => x.texto.includes(filtro)) : this.pePedidos
+      };
+    }
+    return this.peCacheFiltro.lista;
+  }
+
+  trackPedidoWeb(_: number, x: any) {
+    return x?.pedido?.id;
+  }
+
+  elegirPedidoWeb(x: any) {
+    if (this.peCobrando || !x || x.cobrado || x.calculo.error) return;
+    this.peElegido = x;
+    this.pePagaCon = null;
+    this.peDetalleTarjeta = '';
+    // Si ya pagó online, el pago del pedido queda fijo: estos medios son solo para lo que agregue
+    this.peLineas = [{ metodo: null, monto: null }];
+    this.peAgregados = [];
+    this.peBusqueda = '';
+    this.peResultados = [];
+    this.peEsMayorista = false;
+    this.peMostrarAgregar = false;
+    this.cargarTipoClientePedido(x.pedido);
+  }
+
+  // ---------- ➕ Productos que el cliente suma al retirar ----------
+
+  /** Lo agregado (con el precio en pesos y el stock disponible en esta sucursal) */
+  peAgregados: (AgregadoPedido & { precioPesos: number; stockDisponible: number })[] = [];
+  peBusqueda = '';
+  peResultados: any[] = [];
+  peEsMayorista = false;
+  peMostrarAgregar = false;
+  private peTimerBusqueda: any = null;
+
+  /** La lista de precios del pedido es la del cliente (mayorista o no) */
+  private async cargarTipoClientePedido(pedido: any) {
+    const id = pedido?.clienteId ? String(pedido.clienteId) : null;
+    if (!id) return;
+    try {
+      const snap = await getDoc(doc(this.firestore, 'Clientes', id));
+      if (this.peElegido?.pedido?.id === pedido.id) this.peEsMayorista = !!(snap.exists() && (snap.data() as any)?.esMayorista);
+    } catch (e) {
+      console.warn('No se pudo leer el cliente del pedido:', e);
+    }
+  }
+
+  get peTipoLista(): 'minorista' | 'mayorista' {
+    return this.peEsMayorista ? 'mayorista' : 'minorista';
+  }
+
+  get peCalcAgregados(): AgregadosCalculados {
+    return calcularAgregados(this.peAgregados, this.peElegido?.pedido, this.cotizacionPedidos);
+  }
+
+  get peTotalAgregados(): number {
+    const c = this.peCalcAgregados;
+    return c.error ? 0 : c.total;
+  }
+
+  buscarParaPedido() {
+    clearTimeout(this.peTimerBusqueda);
+    const texto = String(this.peBusqueda || '').trim();
+    if (texto.length < 2) { this.peResultados = []; return; }
+    this.peTimerBusqueda = setTimeout(async () => {
+      try {
+        const lista = await this.productosCache.buscarProductos(texto);
+        if (String(this.peBusqueda || '').trim() === texto) this.peResultados = (lista || []).slice(0, 8);
+      } catch (e) {
+        console.warn('No se pudo buscar productos:', e);
+      }
+    }, 200);
+  }
+
+  precioParaPedido(p: any): number {
+    const precio = Number(this.peTipoLista === 'mayorista' ? p?.precioMayorista : p?.precioMinorista) || 0;
+    return precioAgregadoEnPesos({ productoId: p?.id, nombre: '', cantidad: 1, precioLista: precio, moneda: p?.moneda === 'USD' ? 'USD' : 'ARS' }, this.cotizacionPedidos);
+  }
+
+  stockParaPedido(p: any): number {
+    return this.getStockDisponible(p, this.peTipoLista);
+  }
+
+  async agregarAlPedido(p: any) {
+    if (this.peCobrando || !p?.id) return;
+    const producto = await this.obtenerProductoActualizado(p);
+    const stock = this.getStockDisponible(producto, this.peTipoLista);
+    const precio = Number(this.peTipoLista === 'mayorista' ? producto.precioMayorista : producto.precioMinorista) || 0;
+    if (!(precio > 0)) {
+      await Swal.fire('Sin precio', `${producto.descripcion} no tiene precio ${this.peTipoLista}.`, 'warning');
+      return;
+    }
+    const existente = this.peAgregados.find(a => a.productoId === producto.id);
+    const cantidad = (existente?.cantidad || 0) + 1;
+    if (cantidad > stock) {
+      this.avisarSinStock(producto.descripcion, stock, existente ? cantidad : undefined);
+      return;
+    }
+    const moneda: 'ARS' | 'USD' = producto.moneda === 'USD' ? 'USD' : 'ARS';
+    const base = { productoId: producto.id, nombre: producto.descripcion, cantidad, precioLista: precio, moneda };
+    const renglon = {
+      ...base,
+      color: colorValido((producto as any).color),
+      modelo: (producto as any).modelo || null,
+      precioPesos: precioAgregadoEnPesos(base, this.cotizacionPedidos),
+      stockDisponible: stock
+    };
+    this.peAgregados = existente
+      ? this.peAgregados.map(a => a.productoId === producto.id ? renglon : a)
+      : [...this.peAgregados, renglon];
+    this.peBusqueda = '';
+    this.peResultados = [];
+  }
+
+  cambiarCantidadAgregado(a: { productoId: string; cantidad: number; stockDisponible: number; nombre: string }, valor: any) {
+    let n = Math.floor(Number(valor) || 0);
+    if (n < 1) n = 1;
+    if (n > a.stockDisponible) {
+      this.avisarSinStock(a.nombre, a.stockDisponible, n);
+      n = Math.max(1, a.stockDisponible);
+    }
+    this.peAgregados = this.peAgregados.map(x => x.productoId === a.productoId ? { ...x, cantidad: n } : x);
+  }
+
+  quitarAgregado(a: { productoId: string }) {
+    this.peAgregados = this.peAgregados.filter(x => x.productoId !== a.productoId);
+  }
+
+  volverAPedidosWeb() {
+    if (this.peCobrando) return;
+    this.peElegido = null;
+    this.peAgregados = [];
+    this.peMostrarAgregar = false;
+  }
+
+  /** ¿Ya pagó por transferencia (confirmada)? Entonces el medio queda fijo */
+  get peTransferenciaConfirmada(): boolean {
+    return !!this.peElegido && !mercadoPagoAprobado(this.peElegido.pedido) && transferenciaConfirmada(this.peElegido.pedido);
+  }
+
+  /** 💳 ¿Ya pagó con Mercado Pago (aprobado)? Entonces el medio queda fijo: Mercado Pago */
+  get peMercadoPagoAprobado(): boolean {
+    return !!this.peElegido && mercadoPagoAprobado(this.peElegido.pedido);
+  }
+
+  /** 💳 Mercado Pago lo está revisando: no se puede cobrar todavía */
+  get peMercadoPagoEnRevision(): boolean {
+    return !!this.peElegido && mercadoPagoEnRevision(this.peElegido.pedido);
+  }
+
+  /** El medio de pago queda fijo (ya pagó online) */
+  get pePagoFijo(): boolean {
+    return this.peMercadoPagoAprobado || this.peTransferenciaConfirmada;
+  }
+
+  /** Total del pedido (sin lo agregado) */
+  get peTotalPedido(): number {
+    return this.peElegido?.calculo.total || 0;
+  }
+
+  /** Total del ticket: el pedido + lo agregado */
+  get peTotal(): number {
+    return Math.round((this.peTotalPedido + this.peTotalAgregados) * 100) / 100;
+  }
+
+  /** Pagado online + agregó productos: los medios cobran solo lo agregado (el primer pago es el fijo) */
+  get peOffsetPagos(): number {
+    return this.pePagoFijo && this.peTotalAgregados > 0 ? 1 : 0;
+  }
+
+  /** Reparto entre los medios: sin descuentos (el precio es el del pedido) */
+  get pePagos(): ResultadoPagos {
+    if (this.pePagoFijo) {
+      const fijo = this.peMercadoPagoAprobado
+        ? pagoMercadoPagoConfirmado(this.peElegido!.pedido, this.peTotalPedido)
+        : pagoTransferenciaConfirmada(this.peElegido!.pedido, this.peTotalPedido);
+      if (!(this.peTotalAgregados > 0)) {
+        return { pagos: fijo, descuentoTotal: 0, totalFinal: this.peTotalPedido, resto: 0, error: null };
+      }
+      const r = calcularPagos(this.peTotalAgregados, this.peLineas, () => 0);
+      return { ...r, pagos: r.error ? r.pagos : [...fijo, ...r.pagos], totalFinal: this.peTotal };
+    }
+    return calcularPagos(this.peTotal, this.peLineas, () => 0);
+  }
+
+  get peMontoEfectivo(): number {
+    const r = this.pePagos;
+    if (r.error) return 0;
+    return Math.round(r.pagos.filter(p => p.metodo === 'efectivo').reduce((a, p) => a + p.monto, 0) * 100) / 100;
+  }
+
+  get peVuelto(): number | null {
+    return this.calcularVuelto(this.peMontoEfectivo, this.pePagaCon);
+  }
+
+  get peFaltaEfectivo(): number {
+    return this.calcularFalta(this.peMontoEfectivo, this.pePagaCon);
+  }
+
+  get peSugerenciasPagaCon(): number[] {
+    return this.sugerirBilletes(this.peMontoEfectivo);
+  }
+
+  get peCobroValido(): boolean {
+    return !!this.peElegido && !this.peElegido.calculo.error && !this.pePagos.error && !this.peMercadoPagoEnRevision
+      && !this.peCalcAgregados.error
+      && !!this.cajeroSeleccionado(this.peCajeroId) && this.peFaltaEfectivo <= 0 && this.peTotal > 0;
+  }
+
+  async confirmarCobroPedido() {
+    if (!this.cajaActiva || !this.peCobroValido || this.peCobrando || !this.peElegido) return;
+    const { pedido, calculo } = this.peElegido;
+    const pagos = conDetalleTarjeta(this.pePagos.pagos, this.peDetalleTarjeta);
+    const agregados = this.peAgregados;
+    const calcAg = this.peCalcAgregados;
+    const cajero = this.cajeroSeleccionado(this.peCajeroId) as Cajero;
+    const textoPagos = pagos.length === 1
+      ? nombreMetodo(pagos[0].metodo) + this.textoOperacion(pagos[0])
+      : pagos.map(p => `${nombreMetodo(p.metodo)} ${this.formatearMoneda(p.monto)}${this.textoOperacion(p)}`).join(' + ');
+    const nombre = [pedido.nombreCliente || pedido.user, pedido.apellidoCliente].filter(Boolean).join(' ');
+
+    const r = await Swal.fire({
+      title: 'Confirmar cobro del pedido',
+      html: `Pedido web <strong>#${this.escaparHtml(pedido.nroPedido)}</strong>${nombre ? ` · ${this.escaparHtml(nombre)}` : ''}<br>
+             <small>${calculo.items.length} producto(s) · no se descuenta stock (ya se descontó con el pedido)</small><br>
+             ${calculo.descuento > 0 ? `<small>Subtotal ${this.formatearMoneda(calculo.subtotal)} · descuentos de la web: -${this.formatearMoneda(calculo.descuento)}</small><br>` : ''}
+             ${agregados.length ? `<div style="margin:6px 0;padding:6px 8px;border-radius:8px;background:#eef6ff;font-size:13px;text-align:left">
+               ➕ <strong>Agrega al pedido</strong> (descuenta stock de esta sucursal):<br>
+               ${agregados.map(a => `${a.cantidad}× ${this.escaparHtml(a.nombre)}`).join('<br>')}<br>
+               ${calcAg.descuento > 0 ? `Subtotal ${this.formatearMoneda(calcAg.subtotal)} · ${calcAg.porcentaje}% como el pedido: -${this.formatearMoneda(calcAg.descuento)}<br>` : ''}
+               <strong>${this.formatearMoneda(calcAg.total)}</strong>${this.pePagoFijo ? ' · lo pagado online no cambia: se cobra solo lo agregado' : ''}</div>` : ''}
+             <span style="font-size:22px">${this.formatearMoneda(this.peTotal)}</span><br><small>${textoPagos}</small><br>
+             <small>Cobra: <strong>${this.escaparHtml(nombreCajero(cajero))}</strong></small><br>
+             ${this.peVuelto !== null ? `<div style="font-size:15px;margin-top:4px">Paga con ${this.formatearMoneda(this.pePagaCon as number)} · <strong>Vuelto: ${this.formatearMoneda(this.peVuelto)}</strong></div>` : ''}
+             <small>El pedido pasa a <strong>Pedidos Finalizados</strong>.</small>
+             ${pedido.pagoMercadoPago?.revisar ? `<div style="margin-top:10px;padding:8px 10px;border-radius:8px;background:#f8d7da;color:#842029;font-size:13px">⚠️ Mercado Pago: ${this.escaparHtml(pedido.pagoMercadoPago.revisar)}</div>` : ''}
+             ${avisoNoListo(pedido) ? `<div style="margin-top:10px;padding:8px 10px;border-radius:8px;background:#fff3cd;color:#7a5200;font-size:13px">⚠️ ${this.escaparHtml(avisoNoListo(pedido))}</div>` : ''}`,
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonText: 'Cobrar',
+      cancelButtonText: 'Volver'
+    });
+    if (!r.isConfirmed) return;
+
+    this.peCobrando = true;
+    try {
+      // Si ya pagó online, el servicio arma el pago fijo: acá van solo los medios de lo agregado
+      const ingresados = this.pePagoFijo ? pagos.slice(1) : pagos;
+      const res = await this.cobroPedidos.cobrar(this.cajaActiva, pedido.id, calculo.total, ingresados, cajeroParaVenta(cajero),
+        this.cotizacionPedidos, { efectivoRecibido: this.peVuelto !== null ? this.pePagaCon : null, vuelto: this.peVuelto },
+        {
+          lista: agregados.map(a => ({ productoId: a.productoId, nombre: a.nombre, cantidad: a.cantidad, precioLista: a.precioLista, moneda: a.moneda, color: a.color, modelo: a.modelo })),
+          tipo: this.peTipoLista,
+          totalEsperado: calcAg.error ? 0 : calcAg.total
+        });
+      // Stock actualizado en la cache de Despacho
+      for (const a of agregados) this.obtenerProductoActualizado({ id: a.productoId }).catch(() => null);
+      this.peAgregados = [];
+
+      this.mostrarCobroPedido = false;
+      this.peElegido = null;
+
+      const fin = await Swal.fire({
+        title: `✅ Pedido cobrado · Ticket Nº ${this.tickets.numeroFormateado(res.venta)}`,
+        html: (res.venta.vuelto !== null && res.venta.vuelto !== undefined
+            ? `<div style="font-size:22px;margin-bottom:8px">Vuelto: <strong>${this.formatearMoneda(res.venta.vuelto)}</strong></div>`
+            : '') +
+          `El pedido #${this.escaparHtml(pedido.nroPedido)} pasó a <strong>Pedidos Finalizados</strong>.` +
+          (agregados.length ? `<br>➕ Se agregaron ${agregados.length} producto(s) al pedido.` : ''),
+        icon: 'success',
+        showCancelButton: true,
+        showDenyButton: true,
+        confirmButtonText: '🖨 Imprimir ticket',
+        denyButtonText: 'Ver ticket',
+        cancelButtonText: 'Cerrar'
+      });
+      if (fin.isConfirmed) this.tickets.abrir(res.venta, 'imprimir');
+      else if (fin.isDenied) this.tickets.abrir(res.venta, 'vista');
+
+    } catch (err: any) {
+      if (err instanceof CobroPedidoError) {
+        await Swal.fire('No se pudo cobrar', err.message, 'warning');
+        if (err.message.startsWith('La caja está cerrada')) {
+          this.mostrarCobroPedido = false;
+          this.cajaService.clearCajaActiva();
+          this.cajaActiva = null;
+          this.selectedSucursal = null;
+        } else if (err.message.startsWith('El pedido')) {
+          this.peElegido = null;
+          await this.cargarPedidosWeb();
+        }
+      } else {
+        console.error('Error cobrando el pedido web:', err);
+        await Swal.fire('Error', 'No se pudo registrar el cobro. ' + (err?.message || ''), 'error');
+      }
+    } finally {
+      this.peCobrando = false;
+    }
+  }
+
+  // =====================================================
   // 📒 COBRO DE CUENTA CORRIENTE (total o parcial)
   // =====================================================
 
@@ -2638,7 +3342,10 @@ abrirCaja(sucursalIdExistente?: string) {
     this.ccPendientes = [];
     await this.cargarCuentasConDeuda();
     // Si en la venta hay un cliente mayorista identificado con deuda, se elige directo
-    const actual = this.clienteActual?.tipo === 'mayorista' ? this.ccCuentas.find(c => c.id === this.clienteActual!.id) : null;
+    const cli = this.clienteActual?.tipo === 'mayorista' && this.clienteActual.id ? this.clienteActual : null;
+    // Mayorista sin cuenta todavía: se puede dejar plata a favor (la cuenta se crea con el pago)
+    const actual = cli ? (this.ccCuentas.find(c => c.id === cli.id)
+      || { id: cli.id, clienteId: cli.id, nombre: cli.nombre, dni: cli.dni, saldo: 0, totalCompras: 0, totalPagos: 0 }) : null;
     if (actual) await this.elegirCuenta(actual);
   }
 
@@ -2650,9 +3357,9 @@ abrirCaja(sucursalIdExistente?: string) {
   private async cargarCuentasConDeuda() {
     this.ccCargandoCuentas = true;
     try {
+      // Todas las cuentas: primero las que deben (también se puede dejar plata a favor)
       this.ccCuentas = (await this.cuentasCorrientes.listarCuentas())
-        .filter(c => c.saldo > 0.004)
-        .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+        .sort((a, b) => Number(b.saldo > 0.004) - Number(a.saldo > 0.004) || a.nombre.localeCompare(b.nombre, 'es'));
     } catch (err: any) {
       console.error('Error cargando cuentas corrientes:', err);
       Swal.fire('Error', 'No se pudieron cargar las cuentas corrientes. ' + (err?.message || ''), 'error');
@@ -2672,14 +3379,28 @@ abrirCaja(sucursalIdExistente?: string) {
   }
 
   get ccTotalDeuda(): number {
-    return Math.round(this.ccCuentas.reduce((a, c) => a + c.saldo, 0) * 100) / 100;
+    return Math.round(this.ccCuentas.filter(c => c.saldo > 0).reduce((a, c) => a + c.saldo, 0) * 100) / 100;
+  }
+
+  get ccCantidadConDeuda(): number {
+    return this.ccCuentas.filter(c => c.saldo > 0.004).length;
+  }
+
+  /** Deuda de la cuenta elegida (0 si está al día o tiene saldo a favor) */
+  get ccDeudaActual(): number {
+    return Math.max(0, Number(this.ccCuenta?.saldo) || 0);
+  }
+
+  /** "Debe $X" / "A favor $X" / "Al día" */
+  textoSaldo(saldo: number): string {
+    return textoSaldoCuenta(saldo, n => this.formatearMoneda(n));
   }
 
   /** @param conservar true = vuelve a leer la cuenta sin borrar lo que ya cargó (monto, medios, cajero) */
   async elegirCuenta(c: CuentaCorriente, conservar = false) {
     this.ccCuenta = c;
     if (!conservar) {
-      this.ccMonto = c.saldo;
+      this.ccMonto = c.saldo > 0 ? c.saldo : null;
       this.ccLineas = [{ metodo: null, monto: null }];
       this.ccPagaCon = null;
       this.ccPorcentajeEfectivo = null;
@@ -2696,7 +3417,7 @@ abrirCaja(sucursalIdExistente?: string) {
       ]);
       if (cuenta) {
         this.ccCuenta = cuenta;
-        if (!conservar && this.ccMonto === c.saldo) this.ccMonto = cuenta.saldo;
+        if (!conservar && this.ccMonto === c.saldo && cuenta.saldo > 0) this.ccMonto = cuenta.saldo;
       }
       this.ccPendientes = pendientes;
     } catch (err: any) {
@@ -2783,7 +3504,9 @@ abrirCaja(sucursalIdExistente?: string) {
     if (this.ccPorcentajeInvalido) return false;
     if (this.ccFaltaEfectivo > 0) return false;
     const monto = Number(this.ccMonto);
-    return monto > 0 && monto <= this.ccCuenta.saldo + 0.009;
+    // Puede pagar de más (queda a favor), pero el descuento en efectivo es solo sobre deuda
+    if (monto > this.ccDeudaActual + 0.009 && this.ccPorcentajeAplicado > 0) return false;
+    return monto > 0;
   }
 
   async confirmarCobroCuenta() {
@@ -2809,6 +3532,8 @@ abrirCaja(sucursalIdExistente?: string) {
              ${this.ccVuelto !== null ? `<div style="font-size:15px;margin-top:4px">Paga con ${this.formatearMoneda(this.ccPagaCon as number)} · <strong>Vuelto: ${this.formatearMoneda(this.ccVuelto)}</strong></div>` : ''}
              <div style="margin-top:6px">${restante > 0.004
                ? `Pago parcial: la deuda queda en <strong>${this.formatearMoneda(restante)}</strong>`
+               : restante < -0.004
+               ? `${cuenta.saldo > 0.004 ? 'Cancela toda la deuda · ' : ''}💚 Queda a favor del cliente: <strong>${this.formatearMoneda(-restante)}</strong>`
                : '<strong>Cancela toda la deuda</strong>'}</div>`,
       icon: 'question',
       showCancelButton: true,
@@ -2838,6 +3563,8 @@ abrirCaja(sucursalIdExistente?: string) {
             : '') +
           (res.saldoRestante > 0.004
             ? `Deuda pendiente de ${this.escaparHtml(cuenta.nombre)}: <strong>${this.formatearMoneda(res.saldoRestante)}</strong>`
+            : res.saldoRestante < -0.004
+            ? `💚 ${this.escaparHtml(cuenta.nombre)} tiene <strong>${this.formatearMoneda(-res.saldoRestante)}</strong> a favor en su cuenta corriente.`
             : `La cuenta de ${this.escaparHtml(cuenta.nombre)} quedó <strong>sin deuda</strong>.`),
         icon: 'success',
         showCancelButton: true,
@@ -3544,17 +4271,59 @@ abrirCaja(sucursalIdExistente?: string) {
   // 📲 PLAN CANJE Y 🏠 CRÉDITO DE LA CASA
   // =====================================================
 
-  /** Pagos de contado: si usa plan canje, el equipo usado va primero y los medios cubren el resto */
+  /**
+   * Pagos de contado: si usa plan canje, el equipo usado va primero y los medios cubren el resto.
+   * Si el equipo vale lo mismo o más que la compra, el canje cubre todo (no hay medios de pago) y la
+   * diferencia se le paga al cliente (efectivo de la caja o transferencia).
+   */
   private pagosConCanje(totalBase: number, porcentaje: (m: MetodoPago) => number): ResultadoPagos & { canje: DatosCanje | null } {
-    const c = this.validarCanjeActual(this.usaCanje && this.hayEquiposEnCarrito, totalBase);
+    const c = this.validarCanjeActual(this.usaCanje && this.hayEquiposEnCarrito, totalBase, true);
     if (!c.canje && c.error) {
       return { pagos: [], descuentoTotal: 0, totalFinal: totalBase, resto: 0, error: c.error, canje: null };
     }
-    const lineas: LineaPago[] = c.canje ? [{ metodo: 'canje', monto: c.canje.monto }, ...this.lineasPago] : this.lineasPago;
-    const pago = calcularPagos(totalBase, lineas, m => m === 'canje' ? 0 : porcentaje(m));
+    if (c.canje && c.canje.monto >= Math.round(totalBase * 100) / 100) {
+      const aplicado = Math.round(totalBase * 100) / 100;
+      const dif = diferenciaCanje(c.canje.monto, aplicado);
+      // La diferencia a favor del cliente: cuenta corriente solo mayoristas, nota de crédito solo minoristas (identificados)
+      const medio = this.canjeDiferenciaMedio;
+      const errorMedio = dif > 0 && medio === 'cuentacorriente' && !this.puedeDiferenciaACuenta
+        ? 'La diferencia del canje a cuenta corriente es solo para clientes mayoristas identificados.'
+        : dif > 0 && medio === 'notacredito' && !this.puedeDiferenciaNotaCredito
+        ? 'Para hacerle una nota de crédito por la diferencia del canje, buscá al cliente (minorista).'
+        : dif > 0 && this.saldosElegidos.length ? 'El canje ya cubre toda la compra: sacá la seña / nota de crédito.' : null;
+      return {
+        pagos: [{ metodo: 'canje', monto: aplicado, porcentajeDescuento: 0, descuento: 0, detalle: c.canje.detalle }],
+        descuentoTotal: 0, totalFinal: aplicado, resto: 0, error: c.error || errorMedio,
+        canje: { ...c.canje, diferencia: dif > 0 ? { monto: dif, medio } : null }
+      };
+    }
+    const prefijo: LineaPago[] = c.canje ? [{ metodo: 'canje', monto: c.canje.monto }] : [];
+    const lineas = this.lineasConSaldos(prefijo, totalBase - (c.canje?.monto || 0), this.lineasPago);
+    const pago = calcularPagos(totalBase, lineas, m => m === 'canje' || m === 'saldofavor' ? 0 : porcentaje(m));
     if (c.canje && !pago.error) pago.pagos[0] = { ...pago.pagos[0], detalle: c.canje.detalle };
+    this.detalleSaldosEnPagos(pago);
     // Los datos que falten del equipo del canje no cambian los montos, pero no dejan confirmar
     return { ...pago, error: c.error || pago.error, canje: c.canje };
+  }
+
+  /**
+   * 💚 Agrega la seña / nota de crédito como un medio más (sin descuento) antes de los medios de dinero.
+   * Si alcanza para todo lo que falta, va última y no hacen falta medios de pago.
+   */
+  private lineasConSaldos(prefijo: LineaPago[], aCubrir: number, dinero: LineaPago[]): LineaPago[] {
+    const total = this.totalSaldosElegidos;
+    const falta = Math.round(Math.max(0, aCubrir) * 100) / 100;
+    if (!(total > 0) || !(falta > 0)) return [...prefijo, ...dinero];
+    if (total >= falta - 0.004) return [...prefijo, { metodo: 'saldofavor', monto: falta }];
+    return [...prefijo, { metodo: 'saldofavor', monto: total }, ...dinero];
+  }
+
+  /** El pago con seña / nota de crédito lleva los números en el detalle */
+  private detalleSaldosEnPagos(pago: ResultadoPagos) {
+    const i = pago.pagos.findIndex(p => p.metodo === 'saldofavor');
+    if (i < 0 || pago.error) return;
+    const aps = repartirSaldos(this.saldosElegidos.map(s => ({ id: s.id, tipo: s.tipo, numero: s.numero, saldo: s.saldo })), pago.pagos[i].monto).aplicaciones;
+    pago.pagos[i] = { ...pago.pagos[i], detalle: textoAplicaciones(aps).slice(0, 120) };
   }
 
   /**
@@ -3597,12 +4366,16 @@ abrirCaja(sucursalIdExistente?: string) {
 
     // Entrega: con los medios de siempre, sin descuentos
     let pagosEntrega: PagoVenta[] = [];
+    if (this.saldosElegidos.length && !(calc.entrega > 0)) {
+      return conError('Con crédito de la casa, la seña / nota de crédito se usa como entrega: cargá la entrega.', extra);
+    }
     if (calc.entrega > 0) {
       if (this.lineasPago.some(l => l.metodo === 'cuentacorriente')) {
         return conError('La entrega se paga con efectivo, tarjeta o transferencia.', extra);
       }
-      const pe = calcularPagos(calc.entrega, this.lineasPago, () => 0);
+      const pe = calcularPagos(calc.entrega, this.lineasConSaldos([], calc.entrega, this.lineasPago), () => 0);
       if (pe.error) return conError(`Entrega: ${pe.error}`, extra);
+      this.detalleSaldosEnPagos(pe);
       pagosEntrega = pe.pagos;
     }
 
@@ -3619,12 +4392,35 @@ abrirCaja(sucursalIdExistente?: string) {
 
   /** En el resumen, los pagos de las líneas que carga el cajero empiezan después del canje */
   get offsetPagos(): number {
-    return this.resumen.pagos[0]?.metodo === 'canje' ? 1 : 0;
+    const p = this.resumen.pagos;
+    let i = 0;
+    while (i < p.length && (p[i].metodo === 'canje' || p[i].metodo === 'saldofavor')) i++;
+    return i;
   }
 
   /** ¿Hay que mostrar los medios de pago? (con crédito, solo si hay entrega) */
   get mostrarMediosPago(): boolean {
+    if (this.canjeCubreTodo || this.saldosCubrenTodo) return false;
     return !this.ventaCredito || (Number(this.creditoEntrega) || 0) > 0;
+  }
+
+  /** 📲 El equipo del canje vale lo mismo o más que la compra: no hay que cobrar nada */
+  get canjeCubreTodo(): boolean {
+    const r = this.resumen;
+    return !this.ventaCredito && !!r.canje && r.pagos.length === 1 && r.pagos[0].metodo === 'canje';
+  }
+
+  /** 💚 Canje + seña / nota de crédito alcanzan para todo: no hay que cobrar con dinero */
+  get saldosCubrenTodo(): boolean {
+    const r = this.resumen;
+    if (!this.saldosElegidos.length || r.errorPago && !r.pagos.length) return false;
+    const pagos = r.credito ? r.pagos.filter(p => p.metodo !== 'creditocasa') : r.pagos;
+    return pagos.length > 0 && pagos.every(p => p.metodo === 'canje' || p.metodo === 'saldofavor');
+  }
+
+  /** 📲 Lo que hay que pagarle al cliente (0 si el canje no supera la compra) */
+  get diferenciaCanjeActual(): number {
+    return this.ventaCredito ? 0 : (this.resumen.canje?.diferencia?.monto || 0);
   }
 
   cambiarVentaCredito(activar: boolean) {
@@ -3663,8 +4459,9 @@ abrirCaja(sucursalIdExistente?: string) {
   get totalAPagar(): number {
     const r = this.resumen;
     const canje = r.canje?.monto || 0;
-    const total = r.credito ? r.credito.precioFinanciado - r.credito.canje : r.totalFinal - canje;
-    return Math.round(total * 100) / 100;
+    const saldos = this.totalSaldosAplicados;
+    const total = (r.credito ? r.credito.precioFinanciado - r.credito.canje : r.totalFinal - canje) - saldos;
+    return Math.max(0, Math.round(total * 100) / 100);   // si el canje supera la compra, no paga nada (se le paga la diferencia)
   }
 
   /** Lo que se le toma por el equipo del plan canje (0 si no usa) */
@@ -3713,7 +4510,9 @@ abrirCaja(sucursalIdExistente?: string) {
   usarTasacion(r: ResultadoTasacion) {
     this.mostrarTasador = false;
     this.canjeTasacion = r;
-    this.canjeMonto = r.totalARS ?? Math.round(r.totalUSD * this.cotizacionEquipos);
+    // En dólares la tasación queda en dólares (se convierte con el dólar JC)
+    if (r.totalARS !== null && r.totalARS !== undefined) this.canjeMonto = r.totalARS;
+    else { this.canjeImporte = r.totalUSD; this.canjeMoneda = 'USD'; }
     if (!String(this.canjeEquipo.modelo || '').trim()) this.canjeEquipo.modelo = r.modelo.replace(/^iphone\s*/i, '').toUpperCase();
     if (!this.canjeEquipo.capacidad && this.capacidadesCanje.includes(r.capacidad)) this.canjeEquipo.capacidad = r.capacidad;
     if (!this.canjeAlta && !String(this.canjeDetalle || '').trim()) this.canjeDetalle = `${r.modelo} ${r.capacidad}`;
@@ -3744,21 +4543,27 @@ abrirCaja(sucursalIdExistente?: string) {
     }
   }
 
-  /** Arma la orden del taller con lo cotizado (el cajero completa el cliente, el IMEI, etc.). Los repuestos los carga el técnico. */
+  /**
+   * Arma la orden del taller con lo cotizado (el cajero completa el cliente, el IMEI, etc.).
+   * Minorista: el presupuesto ya viene repartido en mano de obra y repuestos (con el recargo). Mayorista: solo repuestos.
+   */
   generarOrdenDesdeCotizacion(r: CotizacionReparacion) {
     this.mostrarCotizadorRep = false;
     const cajero = this.cajeroSeleccionado(this.cajeroId);
     const detalle = r.items.map(i => `${i.rubro} (${i.etiqueta})`).join(' + ');
-    const obs = `Cotización (precio ${r.tipoPrecio}): ${r.items.map(i => `${i.rubro}: ${i.producto} ${textoPesosRep(i.precio)}`).join(' + ')}` +
+    const reparto = repartoParaOrden(r);
+    const obs = `Cotización (precio ${r.tipoPrecio}): ${r.items.map(i => `${i.rubro}: ${i.productoId ? i.producto : i.etiqueta} ${textoPesosRep(i.precio)}`).join(' + ')}` +
       (r.descuento > 0 ? ` · descuento ${textoPesosRep(r.descuento)}` : '') +
-      ` · total repuestos ${textoPesosRep(r.total)} · falta sumar la mano de obra`;
+      (r.tipoPrecio === 'minorista'
+        ? ` · total ${textoPesosRep(r.total)} (incluye mano de obra y ${r.recargoPct ?? 0}% de recargo)`
+        : ` · total repuestos ${textoPesosRep(r.total)} · falta sumar la mano de obra`);
     const ref = this.dialog.open(AltaOrdenComponent, {
       width: '90vw',
-      maxWidth: '600px',
+      maxWidth: '720px',
       height: 'auto',
       maxHeight: '90vh',
-      panelClass: 'custom-dialog-container',
-      data: { precarga: { equipo: r.modelo, motivoIngreso: detalle, repuestos: r.total > 0 ? r.total : null, manoObra: null, observaciones: obs } }
+      panelClass: ['custom-dialog-container', 'dialogo-teclado'],
+      data: { precarga: { equipo: r.modelo, motivoIngreso: detalle, repuestos: reparto.repuestos, manoObra: reparto.manoObra, observaciones: obs } }
     });
     ref.afterClosed().subscribe(orden => {
       this.cotizadorReparaciones.registrar(r, 'despacho', cajero ? cajeroParaVenta(cajero) : null, !!orden);
@@ -3770,11 +4575,14 @@ abrirCaja(sucursalIdExistente?: string) {
     this.mostrarCotizadorRep = false;
     const cajero = this.cajeroSeleccionado(this.cajeroId);
     this.cotizadorReparaciones.registrar(r, 'despacho', cajero ? cajeroParaVenta(cajero) : null, false);
+    const esc = (t: any) => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as any)[c]);
     Swal.fire({
       title: textoPesosRep(r.total),
-      html: `${r.modelo} · precio ${r.tipoPrecio}<br><small>${r.items.map(i => `${i.rubro} (${i.etiqueta}): ${textoPesosRep(i.precio)}`).join('<br>')}` +
+      html: `${esc(r.modelo)} · precio ${r.tipoPrecio}<br><small>${r.items.map(i => `${esc(i.rubro)} (${esc(i.etiqueta)}): ${textoPesosRep(i.precio)}`).join('<br>')}` +
         (r.descuento > 0 ? `<br>Descuento: −${textoPesosRep(r.descuento)}` : '') + '</small>' +
-        '<br><small><strong>🛠️ Falta sumar la mano de obra.</strong></small>',
+        (r.tipoPrecio === 'minorista'
+          ? '<br><small>🛠️ Incluye repuesto, mano de obra y recargo.</small>'
+          : '<br><small><strong>🛠️ Falta sumar la mano de obra.</strong></small>'),
       icon: 'info'
     });
   }
@@ -3809,9 +4617,12 @@ abrirCaja(sucursalIdExistente?: string) {
    * (así el total se ve bien mientras se completa la ficha); esos faltantes vuelven como error
    * y no dejan confirmar la venta.
    */
-  private validarCanjeActual(usa: boolean, total: number): { canje: DatosCanje | null; error: string | null } {
+  private validarCanjeActual(usa: boolean, total: number, permitirExceso = false): { canje: DatosCanje | null; error: string | null } {
     if (!usa) return { canje: null, error: null };
-    const monto = validarCanje(true, this.canjeMonto, 'monto', total);   // solo el monto
+    if (this.canjeMoneda === 'USD' && !(this.dolarCanje > 0)) {
+      return { canje: null, error: 'Para cargar el canje en dólares tiene que estar el valor del dólar en Gestiones → Empresa.' };
+    }
+    const monto = validarCanje(true, this.canjeMonto, 'monto', total, permitirExceso);   // solo el monto
     if (!monto.canje) return monto;
     let error: string | null = null;
     if (this.canjeAlta) {
@@ -3822,14 +4633,18 @@ abrirCaja(sucursalIdExistente?: string) {
         error = 'El IMEI del equipo del canje es el mismo de un equipo que se está vendiendo.';
       }
     } else {
-      error = validarCanje(true, this.canjeMonto, this.canjeDetalle, total).error;
+      error = validarCanje(true, this.canjeMonto, this.canjeDetalle, total, permitirExceso).error;
     }
-    return { canje: { monto: monto.canje.monto, detalle: this.detalleCanje.trim().slice(0, MAX_DETALLE_CANJE) }, error };
+    const enDolares = this.canjeMoneda === 'USD'
+      ? { moneda: 'USD' as const, montoOriginal: Math.round(Number(this.canjeImporte) * 100) / 100, cotizacion: this.dolarCanje }
+      : {};
+    return { canje: { monto: monto.canje.monto, detalle: this.detalleCanje.trim().slice(0, MAX_DETALLE_CANJE), ...enDolares }, error };
   }
 
   private reiniciarCreditoYCanje() {
     this.usaCanje = false;
-    this.canjeMonto = null;
+    this.canjeMonto = null;   // también vuelve a pesos
+    this.canjeDiferenciaMedio = 'efectivo';
     this.canjeTasacion = null;
     this.canjeDetalle = '';
     this.canjeAlta = true;
@@ -4012,5 +4827,459 @@ async forzarTipoPrecio(tipo: 'minorista' | 'mayorista') {
   await this.cambiarListaDePrecios(tipo);
 
 }
+
+
+  // =====================================================
+  // 💚 SEÑAS Y NOTAS DE CRÉDITO
+  // =====================================================
+
+  readonly etiquetaSaldo = etiquetaSaldo;
+  readonly numeroSaldoTexto = numeroSaldoTexto;
+
+  /** Vigentes del cliente de la venta (sugeridas) */
+  saldosCliente: SaldoFavor[] = [];
+  cargandoSaldosCliente = false;
+  /** Las que se usan en esta venta, en el orden en que se eligieron */
+  saldosElegidos: SaldoFavor[] = [];
+  buscarSaldoTipo: TipoSaldoFavor = 'sena';
+  buscarSaldoNumero: number | null = null;
+  buscandoSaldo = false;
+
+  mostrarBuscarSaldo = false;
+
+  /** Las vigentes del cliente de la venta (para tildar) */
+  get saldosSugeridos(): SaldoFavor[] {
+    const id = this.clienteActual?.id;
+    return id ? this.saldosCliente.filter(s => s.cliente?.id === id) : [];
+  }
+
+  /** Elegidas que no están en la lista del cliente (buscadas por número o desde Señas) */
+  get saldosElegidosExtra(): SaldoFavor[] {
+    const sugeridas = new Set(this.saldosSugeridos.map(s => s.id));
+    return this.saldosElegidos.filter(s => !sugeridas.has(s.id));
+  }
+
+  /** Lo que efectivamente se descuenta en esta venta */
+  get totalSaldosAplicados(): number {
+    const r = this.resumen;
+    const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+    const enPagos = r.pagos.filter(p => p.metodo === 'saldofavor').reduce((a, p) => a + p.monto, 0);
+    if (enPagos > 0 || !this.saldosElegidos.length) return r2(enPagos);
+    // Todavía no se eligió el medio de pago: igual se muestra lo que se va a descontar
+    if (r.canje && r.canje.monto >= r.totalBase - 0.004) return 0;
+    const base = r.credito ? Number(r.credito.entrega) || 0 : r.totalBase - (r.canje?.monto || 0);
+    return r2(Math.min(this.totalSaldosElegidos, Math.max(0, base)));
+  }
+
+  /** Saldo total de lo elegido */
+  get totalSaldosElegidos(): number {
+    return Math.round(this.saldosElegidos.reduce((a, s) => a + (Number(s.saldo) || 0), 0) * 100) / 100;
+  }
+
+  /** Lo que se aplica en esta venta (puede ser menos que el saldo: lo que sobra queda para otra compra) */
+  get aplicacionesSaldos(): AplicacionSaldoFavor[] {
+    const monto = this.resumen.pagos.filter(p => p.metodo === 'saldofavor').reduce((a, p) => a + p.monto, 0);
+    return repartirSaldos(this.saldosElegidos.map(s => ({ id: s.id, tipo: s.tipo, numero: s.numero, saldo: s.saldo, equipoId: s.equipo?.id || null })), monto).aplicaciones;
+  }
+
+  saldoElegido(s: SaldoFavor): boolean {
+    return this.saldosElegidos.some(x => x.id === s.id);
+  }
+
+  alternarSaldo(s: SaldoFavor) {
+    this.mostrarErrorPago = false;
+    if (this.saldoElegido(s)) this.saldosElegidos = this.saldosElegidos.filter(x => x.id !== s.id);
+    else this.saldosElegidos = [...this.saldosElegidos, s];
+  }
+
+  quitarSaldo(s: SaldoFavor) {
+    this.saldosElegidos = this.saldosElegidos.filter(x => x.id !== s.id);
+    this.mostrarErrorPago = false;
+  }
+
+  /** Lee las señas / notas de crédito vigentes del cliente de la venta */
+  private async cargarSaldosCliente(clienteId: string | null | undefined) {
+    this.saldosCliente = [];
+    if (!clienteId) return;
+    this.cargandoSaldosCliente = true;
+    try {
+      const lista = await this.saldosFavor.vigentesDeCliente(clienteId);
+      if (this.clienteActual?.id === clienteId) this.saldosCliente = lista;
+    } catch (e) {
+      console.error('Error leyendo señas / notas de crédito del cliente:', e);
+    } finally {
+      this.cargandoSaldosCliente = false;
+    }
+  }
+
+  /** Busca una seña o nota de crédito por número (ej. una seña sin cliente registrado) */
+  async buscarSaldoPorNumero() {
+    const n = Number(this.buscarSaldoNumero);
+    if (!(n > 0) || this.buscandoSaldo) return;
+    this.buscandoSaldo = true;
+    try {
+      const s = await this.saldosFavor.buscarPorNumero(this.buscarSaldoTipo, n);
+      if (!s) {
+        await Swal.fire('No se encontró', `No hay ${this.buscarSaldoTipo === 'sena' ? 'una seña' : 'una nota de crédito'} con el número ${n}.`, 'info');
+      } else if (!usable(s)) {
+        await Swal.fire(etiquetaSaldo(s), `Está ${nombreEstadoSaldo(s.estado).toLowerCase()}: no se puede usar.`, 'info');
+      } else if (!this.saldoElegido(s)) {
+        this.saldosElegidos = [...this.saldosElegidos, s];
+        this.buscarSaldoNumero = null;
+        this.mostrarErrorPago = false;
+        if (this.faltaEquipoReservado(s)) await this.agregarEquipoReservado(s);
+      }
+    } catch (e: any) {
+      console.error('Error buscando seña / nota de crédito:', e);
+      Swal.fire('Error', 'No se pudo buscar. ' + (e?.message || ''), 'error');
+    } finally {
+      this.buscandoSaldo = false;
+    }
+  }
+
+  /** ¿El equipo reservado por esta seña falta en el carrito? */
+  faltaEquipoReservado(s: SaldoFavor): boolean {
+    return !!s.equipo?.id && !this.carrito.some(i => i.equipoId === s.equipo!.id);
+  }
+
+  /** Agrega al carrito el equipo que reserva la seña (no aparece en la lista de equipos: está reservado) */
+  async agregarEquipoReservado(s: SaldoFavor) {
+    if (!s.equipo?.id) return;
+    try {
+      const snap = await getDoc(this.equiposService.refEquipo(s.equipo.id));
+      const e: any = snap.exists() ? { id: snap.id, ...snap.data() } : null;
+      if (!e || (e.estado !== 'reservado' && e.estado !== 'disponible')) {
+        await Swal.fire('Equipo no disponible', 'El equipo de esta seña ya no está a la venta.', 'warning');
+        return;
+      }
+      this.agregarEquipo(e as Equipo);
+      if (!this.saldoElegido(s)) this.saldosElegidos = [...this.saldosElegidos, s];
+    } catch (err: any) {
+      Swal.fire('Error', 'No se pudo leer el equipo. ' + (err?.message || ''), 'error');
+    }
+  }
+
+  // ---------- Ventana "Señas" (alta, vigentes, cancelación) ----------
+
+  mostrarSenas = false;
+  snVista: 'nueva' | 'vigentes' = 'nueva';
+  snNombre = '';
+  snTelefono = '';
+  snDni = '';
+  snParaUsado = true;                       // true: equipo EN STOCK, nuevo o usado (se reserva una unidad) · false: A PEDIDO (se anota)
+  snEquiposUsados: Equipo[] = [];           // (nombre de antes) todos los equipos en stock: nuevos y usados
+  snCargandoEquipos = false;
+  snFiltroEquipo = '';
+  snEquipoId: string | null = null;
+  snEquipoNuevo = '';
+  snImporte: number | null = null;
+  snMoneda: 'ARS' | 'USD' = 'ARS';
+  snLineas: LineaPago[] = [{ metodo: null, monto: null }];
+  snDetalleTarjeta = '';
+  snCajeroId: string | null = null;
+  snProcesando = false;
+  snVigentes: SaldoFavor[] = [];
+  snCargandoVigentes = false;
+  snFiltro = '';
+  // Cancelación
+  snCancelando: SaldoFavor | null = null;
+  snModoCancelacion: 'devolucion' | 'retenida' = 'devolucion';
+  snMedioDevolucion: 'efectivo' | 'transferencia' = 'efectivo';
+  snMotivo = '';
+
+  async abrirSenas(vista: 'nueva' | 'vigentes' = 'nueva') {
+    if (!this.cajaActiva) return;
+    this.mostrarSenas = true;
+    this.snVista = vista;
+    this.snCancelando = null;
+    this.reiniciarSena();
+    if (vista === 'vigentes') await this.cargarSenasVigentes();
+    else await this.cargarEquiposUsados();
+  }
+
+  cerrarSenas() {
+    if (this.snProcesando) return;
+    this.mostrarSenas = false;
+  }
+
+  async cambiarVistaSenas(v: 'nueva' | 'vigentes') {
+    this.snVista = v;
+    this.snCancelando = null;
+    if (v === 'vigentes') await this.cargarSenasVigentes();
+    else if (!this.snEquiposUsados.length) await this.cargarEquiposUsados();
+  }
+
+  private reiniciarSena() {
+    const c = this.clienteActual;
+    this.snNombre = c?.nombre || '';
+    this.snTelefono = c?.telefono || '';
+    this.snDni = c?.dni ? String(c.dni) : '';
+    this.snParaUsado = true;
+    this.snFiltroEquipo = '';
+    this.snEquipoId = null;
+    this.snEquipoNuevo = '';
+    this.snImporte = null;
+    this.snMoneda = 'ARS';
+    this.snLineas = [{ metodo: null, monto: null }];
+    this.snDetalleTarjeta = '';
+    this.snCajeroId = null;
+  }
+
+  private async cargarEquiposUsados() {
+    this.snCargandoEquipos = true;
+    try {
+      // Todos los equipos en stock (nuevos y usados)
+      this.snEquiposUsados = (await this.equiposService.listarDisponibles())
+        .sort((a, b) => a.modelo.localeCompare(b.modelo, 'es', { numeric: true }));
+    } catch (e: any) {
+      Swal.fire('Error', 'No se pudieron cargar los equipos. ' + (e?.message || ''), 'error');
+    } finally {
+      this.snCargandoEquipos = false;
+    }
+  }
+
+  /**
+   * Equipos en stock para reservar. Los usados van uno por uno (cada uno es distinto: batería, grado…).
+   * Los nuevos iguales (mismo modelo, capacidad, color y precio) van en una sola fila con la cantidad:
+   * la seña reserva UNA unidad (la primera disponible).
+   */
+  get snGruposEquipos(): { equipo: Equipo; cantidad: number; nuevo: boolean }[] {
+    const grupos = new Map<string, { equipo: Equipo; cantidad: number; nuevo: boolean }>();
+    for (const e of this.snEquiposUsados) {
+      const nuevo = condicionDe(e) === 'nuevo';
+      const clave = nuevo
+        ? 'n|' + BuscadorClientesService.normalizar(`${e.modelo}|${e.capacidad}|${e.color}|${e.moneda}|${e.precioMinorista}`)
+        : 'u|' + e.id;
+      const g = grupos.get(clave);
+      if (g) g.cantidad++;
+      else grupos.set(clave, { equipo: e, cantidad: 1, nuevo });
+    }
+    return [...grupos.values()];
+  }
+
+  get snEquiposFiltrados(): { equipo: Equipo; cantidad: number; nuevo: boolean }[] {
+    const palabras = BuscadorClientesService.normalizar(this.snFiltroEquipo).split(' ').filter(Boolean);
+    const grupos = this.snGruposEquipos;
+    if (!palabras.length) return grupos;
+    return grupos.filter(({ equipo: e, nuevo }) => {
+      const texto = BuscadorClientesService.normalizar(`${e.modelo} ${e.color} ${e.capacidad} ${e.imei} ${e.grado} ${nuevo ? 'nuevo' : 'usado'}`);
+      return palabras.every(p => texto.includes(p));
+    });
+  }
+
+  get snEquipoElegido(): Equipo | null {
+    return this.snEquiposUsados.find(e => e.id === this.snEquipoId) || null;
+  }
+
+  /** Importe de la seña en pesos (si se cargó en dólares, con el dólar JC) */
+  get snImportePesos(): number {
+    const n = Number(this.snImporte) || 0;
+    return Math.round((this.snMoneda === 'USD' ? n * this.dolarCanje : n) * 100) / 100;
+  }
+
+  get snPagos(): ResultadoPagos {
+    return calcularPagos(this.snImportePesos, this.snLineas, () => 0);
+  }
+
+  /** Errores que no dejan cobrar la seña ([] = se puede) */
+  get snErrores(): string[] {
+    const errores = validarSena({
+      importe: this.snImportePesos > 0 ? this.snImportePesos : null,
+      cliente: { id: this.clienteActual?.id || null, nombre: this.snNombre, dni: this.snDni || null },
+      equipoUsadoId: this.snParaUsado ? this.snEquipoId : null,
+      equipoNuevo: this.snParaUsado ? '' : this.snEquipoNuevo
+    });
+    if (this.snMoneda === 'USD' && !(this.dolarCanje > 0)) errores.push('Falta el valor del dólar en Gestiones → Empresa.');
+    if (this.snParaUsado && !this.snEquipoId && errores.every(e => !e.startsWith('Elegí el equipo'))) errores.push('Elegí el equipo en stock que se reserva.');
+    if (this.snPagos.error && this.snImportePesos > 0) errores.push(this.snPagos.error);
+    if (!this.cajeroSeleccionado(this.snCajeroId)) errores.push('Elegí el cajero que cobra.');
+    return errores;
+  }
+
+  async confirmarSena() {
+    if (!this.cajaActiva || this.snProcesando || this.snErrores.length) return;
+    const cajero = this.cajeroSeleccionado(this.snCajeroId) as Cajero;
+    const importe = this.snImportePesos;
+    const pagos = conDetalleTarjeta(this.snPagos.pagos, this.snDetalleTarjeta);
+    const equipo = this.snParaUsado ? this.snEquipoElegido : null;
+    const texto = pagos.map(p => `${nombreMetodo(p.metodo)} ${this.formatearMoneda(p.monto)}${this.textoOperacion(p)}`).join(' + ');
+
+    const r = await Swal.fire({
+      title: 'Confirmar seña',
+      html: `A nombre de <strong>${this.escaparHtml(this.snNombre)}</strong><br>
+        <span style="font-size:22px">${this.formatearMoneda(importe)}</span>
+        ${this.snMoneda === 'USD' ? `<br><small>US$ ${Number(this.snImporte).toLocaleString('es-AR')} × ${this.formatearMoneda(this.dolarCanje)}</small>` : ''}
+        <br><small>${texto}</small><br>
+        <div style="margin-top:6px">${equipo
+          ? `📱 Reserva 1 unidad: <strong>${this.escaparHtml(nombreEquipo(equipo))}</strong> (${condicionDe(equipo) === 'nuevo' ? 'nuevo' : 'usado'}, IMEI ${this.escaparHtml(equipo.imei)}).<br><small>No se va a poder vender ni se ve en la tienda hasta que se use o se cancele la seña.</small>`
+          : `📦 A pedido: <strong>${this.escaparHtml(this.snEquipoNuevo)}</strong><br><small>Se toma la seña hasta que llegue el equipo.</small>`}</div>
+        <small>Cobra: <strong>${this.escaparHtml(nombreCajero(cajero))}</strong></small>`,
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonText: 'Cobrar seña',
+      cancelButtonText: 'Volver'
+    });
+    if (!r.isConfirmed) return;
+
+    this.snProcesando = true;
+    try {
+      const c = this.clienteActual;
+      const res = await this.saldosFavor.crearSena(this.cajaActiva, {
+        importe,
+        moneda: this.snMoneda,
+        montoOriginal: this.snMoneda === 'USD' ? Number(this.snImporte) : null,
+        cotizacion: this.snMoneda === 'USD' ? this.dolarCanje : null,
+        cliente: {
+          id: c?.id || null,
+          nombre: this.snNombre,
+          dni: this.snDni || c?.dni || null,
+          telefono: this.snTelefono,
+          tipo: c?.tipo || null
+        },
+        equipoUsadoId: equipo?.id || null,
+        equipoNuevo: this.snParaUsado ? '' : this.snEquipoNuevo
+      }, pagos, cajeroParaVenta(cajero), { efectivoRecibido: null, vuelto: null });
+
+      this.mostrarSenas = false;
+      if (c?.id) this.cargarSaldosCliente(c.id);
+      const fin = await Swal.fire({
+        title: `✅ ${etiquetaSaldo(res.sena)} · Ticket Nº ${this.tickets.numeroFormateado(res.venta)}`,
+        html: `Seña de <strong>${this.escaparHtml(res.sena.cliente.nombre)}</strong> por <strong>${this.formatearMoneda(res.sena.importe)}</strong>.` +
+          (res.sena.equipo ? `<br>📱 ${this.escaparHtml(res.sena.equipo.nombre)} quedó <strong>reservado</strong>.` : ''),
+        icon: 'success',
+        showCancelButton: true,
+        showDenyButton: true,
+        confirmButtonText: '🖨 Imprimir comprobante',
+        denyButtonText: 'Ver comprobante',
+        cancelButtonText: 'Cerrar'
+      });
+      if (fin.isConfirmed) this.tickets.abrir(res.venta, 'imprimir');
+      else if (fin.isDenied) this.tickets.abrir(res.venta, 'vista');
+    } catch (err: any) {
+      if (err instanceof SaldoFavorError) {
+        await Swal.fire('No se registró la seña', err.message, 'warning');
+        if (err.message.startsWith('Ese equipo ya no está disponible')) await this.cargarEquiposUsados();
+      } else {
+        console.error('Error registrando la seña:', err);
+        await Swal.fire('Error', 'No se pudo registrar la seña. ' + (err?.message || ''), 'error');
+      }
+    } finally {
+      this.snProcesando = false;
+    }
+  }
+
+  private async cargarSenasVigentes() {
+    this.snCargandoVigentes = true;
+    try {
+      this.snVigentes = await this.saldosFavor.listarVigentes();
+    } catch (e: any) {
+      Swal.fire('Error', 'No se pudieron cargar las señas. ' + (e?.message || ''), 'error');
+    } finally {
+      this.snCargandoVigentes = false;
+    }
+  }
+
+  get snVigentesFiltradas(): SaldoFavor[] {
+    const palabras = BuscadorClientesService.normalizar(this.snFiltro).split(' ').filter(Boolean);
+    if (!palabras.length) return this.snVigentes;
+    return this.snVigentes.filter(s => {
+      const texto = BuscadorClientesService.normalizar(`${s.numero} ${numeroSaldoTexto(s.numero)} ${s.cliente?.nombre} ${s.cliente?.dni ?? ''} ${s.detalle}`);
+      return palabras.every(p => texto.includes(p));
+    });
+  }
+
+  /**
+   * Usar una seña / nota de crédito en la venta. Funciona con el carrito vacío:
+   * si la seña reserva un equipo en stock, el equipo se agrega solo al carrito (no aparece en la lista: está reservado).
+   */
+  async usarSaldoDesdeLista(s: SaldoFavor) {
+    if (!this.saldoElegido(s)) this.saldosElegidos = [...this.saldosElegidos, s];
+    this.mostrarSenas = false;
+    this.mostrarErrorPago = false;
+    if (this.faltaEquipoReservado(s)) await this.agregarEquipoReservado(s);
+    if (!this.carrito.length) {
+      await Swal.fire('Seña lista para usar', `${etiquetaSaldo(s)} (${this.formatearMoneda(s.saldo)}) se va a descontar de la venta. ` +
+        'Agregá al carrito lo que se lleva el cliente y cobrá como siempre.', 'info');
+    }
+  }
+
+  empezarCancelacion(s: SaldoFavor) {
+    this.snCancelando = s;
+    this.snModoCancelacion = 'devolucion';
+    this.snMedioDevolucion = 'efectivo';
+    this.snMotivo = '';
+    this.snCajeroId = null;
+  }
+
+  get snCancelacionValida(): boolean {
+    return !!this.snCancelando && String(this.snMotivo || '').trim().length >= 3 && !!this.cajeroSeleccionado(this.snCajeroId);
+  }
+
+  async confirmarCancelacion() {
+    const s = this.snCancelando;
+    if (!s || !this.snCancelacionValida || this.snProcesando) return;
+    const cajero = this.cajeroSeleccionado(this.snCajeroId) as Cajero;
+    const devuelve = this.snModoCancelacion === 'devolucion';
+    const r = await Swal.fire({
+      title: `¿Cancelar la ${etiquetaSaldo(s).toLowerCase()}?`,
+      html: `${this.escaparHtml(s.cliente?.nombre)} · saldo <strong>${this.formatearMoneda(s.saldo)}</strong><br>` +
+        (devuelve
+          ? `Se le devuelve por <strong>${this.snMedioDevolucion}</strong>${this.snMedioDevolucion === 'efectivo' ? ' (sale de la caja)' : ''}.`
+          : 'La plata <strong>queda para el negocio</strong> (no se le devuelve).') +
+        (s.equipo ? `<br>📱 ${this.escaparHtml(s.equipo.nombre)} vuelve a estar disponible.` : ''),
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Cancelar seña',
+      cancelButtonText: 'Volver',
+      confirmButtonColor: '#d33'
+    });
+    if (!r.isConfirmed) return;
+    this.snProcesando = true;
+    try {
+      const res = await this.saldosFavor.cancelarSena(this.cajaActiva, s.id, this.snModoCancelacion,
+        devuelve ? this.snMedioDevolucion : null, this.snMotivo, cajeroParaVenta(cajero));
+      this.saldosElegidos = this.saldosElegidos.filter(x => x.id !== s.id);
+      this.saldosCliente = this.saldosCliente.filter(x => x.id !== s.id);
+      this.snCancelando = null;
+      await this.cargarSenasVigentes();
+      const fin = await Swal.fire({
+        title: '✅ Seña cancelada',
+        html: (devuelve ? `Se le devolvieron <strong>${this.formatearMoneda(res.importe)}</strong>.` : 'La plata quedó para el negocio.') +
+          (res.equipoLiberado ? `<br>📱 ${this.escaparHtml(res.equipoLiberado)} volvió a estar disponible.` : ''),
+        icon: 'success',
+        showCancelButton: !!res.venta,
+        confirmButtonText: res.venta ? '🖨 Imprimir comprobante' : 'Cerrar',
+        cancelButtonText: 'Cerrar'
+      });
+      if (fin.isConfirmed && res.venta) this.tickets.abrir(res.venta, 'imprimir');
+    } catch (err: any) {
+      if (err instanceof SaldoFavorError) await Swal.fire('No se pudo cancelar', err.message, 'warning');
+      else {
+        console.error('Error cancelando la seña:', err);
+        await Swal.fire('Error', 'No se pudo cancelar la seña. ' + (err?.message || ''), 'error');
+      }
+    } finally {
+      this.snProcesando = false;
+    }
+  }
+
+  // ---------- Diferencia del plan canje: a favor del cliente ----------
+
+  /** Mayorista identificado: la diferencia puede quedar a favor en su cuenta corriente */
+  get puedeDiferenciaACuenta(): boolean {
+    return this.clienteActual?.tipo === 'mayorista' && !!this.clienteActual.id;
+  }
+
+  /** Minorista identificado: la diferencia puede quedar en una nota de crédito */
+  get puedeDiferenciaNotaCredito(): boolean {
+    return this.clienteActual?.tipo === 'minorista' && !!this.clienteActual.id;
+  }
+
+  textoMedioDiferencia(m: MedioDiferenciaCanje): string {
+    return m === 'transferencia' ? 'por <strong>transferencia</strong>'
+      : m === 'cuentacorriente' ? 'a favor en su <strong>cuenta corriente</strong>'
+      : m === 'notacredito' ? 'en una <strong>nota de crédito</strong> (para usar en otra compra)'
+      : 'en <strong>efectivo</strong> (sale de la caja)';
+  }
 
 }

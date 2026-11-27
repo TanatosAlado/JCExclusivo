@@ -28,14 +28,18 @@ import { SuperAdminGuard } from './core/superadmin.guard';
 import { PermisoGuard } from './core/permiso.guard';
 import { PermisosUsuariosComponent } from './modules/admin/views/permisos-usuarios/permisos-usuarios.component';
 import { AuditoriaComponent } from './modules/admin/views/auditoria/auditoria.component';
+import { AvisosStockComponent } from './modules/admin/views/avisos-stock/avisos-stock.component';
 import { TableroComponent } from './modules/admin/views/tablero/tablero.component';
 import { CajerosComponent } from './modules/admin/views/cajeros/cajeros.component';
 import { CuentasCorrientesComponent } from './modules/admin/views/cuentas-corrientes/cuentas-corrientes.component';
+import { SaldosFavorComponent } from './modules/admin/views/saldos-favor/saldos-favor.component';
+import { FondoTiendaComponent } from './modules/admin/views/fondo-tienda/fondo-tienda.component';
 import { CreditosComponent } from './modules/admin/views/creditos/creditos.component';
 import { EquiposComponent } from './modules/admin/views/equipos/equipos.component';
 import { TasadorComponent } from './modules/admin/views/tasador/tasador.component';
 import { CotizaUsadoComponent } from './shared/components/cotiza-usado/cotiza-usado.component';
 import { CotizaReparacionComponent } from './shared/components/cotiza-reparacion/cotiza-reparacion.component';
+import { ServicioTecnicoComponent } from './shared/components/servicio-tecnico/servicio-tecnico.component';
 import { PedidoPagoComponent } from './shared/components/pedido-pago/pedido-pago.component';
 import { CotizadorReparacionesComponent } from './modules/admin/views/cotizador-reparaciones/cotizador-reparaciones.component';
 import { TicketsComponent } from './modules/admin/views/tickets/tickets.component';
@@ -57,7 +61,9 @@ const routes: Routes = [
       { path: 'cuenta-taller', component: CuentaTallerComponent, canActivate: [PermisoGuard], data: { seccion: 'taller' } },
       { path: 'productos', component: ProductosComponent, canActivate: [PermisoGuard], data: { seccion: 'productos' } },
       { path: 'pedidos', component: PedidosComponent, canActivate: [PermisoGuard], data: { seccion: 'pedidos' } },
+      { path: 'avisos-stock', component: AvisosStockComponent, canActivate: [PermisoGuard], data: { seccion: 'pedidos' } },
       { path: 'empresa', component: EmpresaComponent, canActivate: [PermisoGuard], data: { seccion: 'empresa' } },
+      { path: 'fondo', component: FondoTiendaComponent, canActivate: [PermisoGuard], data: { seccion: 'empresa' } },
       { path: 'gifts', component: GiftsComponent, canActivate: [PermisoGuard], data: { seccion: 'gifts' } },
       { path: 'taller', component: TallerComponent, canActivate: [PermisoGuard], data: { seccion: 'taller' } },
       { path: 'banner', component: BannerComponent, canActivate: [PermisoGuard], data: { seccion: 'banner' } },
@@ -72,6 +78,7 @@ const routes: Routes = [
       { path: 'cajeros', component: CajerosComponent, canActivate: [PermisoGuard], data: { seccion: 'cajeros' } },
       { path: 'cuentas-corrientes', component: CuentasCorrientesComponent, canActivate: [PermisoGuard], data: { seccion: 'cuentas' } },
       { path: 'creditos', component: CreditosComponent, canActivate: [PermisoGuard], data: { seccion: 'cuentas' } },
+      { path: 'senas', component: SaldosFavorComponent, canActivate: [PermisoGuard], data: { seccion: 'cuentas' } },
       { path: 'equipos', component: EquiposComponent, canActivate: [PermisoGuard], data: { seccion: 'equipos' } },
       { path: 'tasador', component: TasadorComponent, canActivate: [PermisoGuard], data: { seccion: 'tasador' } },
       { path: 'cotizador-reparaciones', component: CotizadorReparacionesComponent, canActivate: [PermisoGuard], data: { seccion: 'cotizador' } },
@@ -88,6 +95,7 @@ const routes: Routes = [
   {path: 'pedido/:id', component: PedidoPagoComponent},   // 💳 link del pedido web: estado y comprobante de la transferencia
   {path: 'cotiza-tu-usado', component: CotizaUsadoComponent},   // 🌐 solo si está habilitado (o para admins)
   {path: 'cotiza-tu-reparacion', component: CotizaReparacionComponent},   // 🌐 ídem (Gestiones → Cotizador de reparaciones)
+  {path: 'servicio-tecnico', component: ServicioTecnicoComponent},   // 🔧 servicios, garantía y cotizador (textos en Gestiones → Empresa)
 ];
 
 @NgModule({

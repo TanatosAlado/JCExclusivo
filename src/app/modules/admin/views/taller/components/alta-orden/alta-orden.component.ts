@@ -9,6 +9,8 @@ import { ComprobanteOrdenComponent } from '../comprobante-orden/comprobante-orde
 import { collection, Firestore, getDocs, query, where } from '@angular/fire/firestore';
 import { BuscadorClientesService, ClienteEncontrado } from 'src/app/shared/services/buscador-clientes.service';
 import { datosPresupuesto } from 'src/app/modules/despacho/services/desglose-reparacion';
+import { Cajero, CajerosService } from 'src/app/modules/admin/services/cajeros.service';
+import { ajustarDialogosAlTeclado } from 'src/app/shared/utils/dialogo-teclado';
 
 @Component({
   selector: 'app-alta-orden',
@@ -31,6 +33,10 @@ export class AltaOrdenComponent {
   readonly etiquetaCliente = BuscadorClientesService.etiqueta;
   private ultimoTextoCliente = '';
 
+  // 🧑‍💼 Quién da de alta la orden (misma lista de cajeros de Despacho)
+  cajeros: Cajero[] = [];
+  cargandoCajeros = true;
+
   constructor(
     private fb: FormBuilder,
     private ordenesService: OrdenesService,
@@ -40,6 +46,7 @@ export class AltaOrdenComponent {
     private dialogRef: MatDialogRef<AltaOrdenComponent>,
     private firestore: Firestore,
     private buscadorClientes: BuscadorClientesService,
+    private cajerosService: CajerosService,
     /** Opcional: datos para precargar (ej. desde el cotizador de reparaciones de Despacho) */
     @Optional() @Inject(MAT_DIALOG_DATA) private datos: { precarga?: { equipo?: string; motivoIngreso?: string; manoObra?: number | null; repuestos?: number | null; observaciones?: string } } | null
   ) { }
@@ -50,6 +57,7 @@ export class AltaOrdenComponent {
   }
 
   ngOnInit(): void {
+    ajustarDialogosAlTeclado();   // iPad: los botones no quedan tapados por el teclado
     this.ordenForm = this.fb.group({
       dniCliente: [null, [Validators.required]],
       nombreCliente: ['', [Validators.required]],
@@ -66,8 +74,12 @@ export class AltaOrdenComponent {
       esGremio: [false],
       gremioNombre: [{ value: '', disabled: true }],
       garantia: [false],
-      observaciones: ['']
+      reingreso: [false],
+      observaciones: [''],
+      cajeroId: [null, [Validators.required]]
     });
+
+    this.cargarCajeros();
 
     // 🔧 Precarga (cotizador de reparaciones): equipo, qué se repara y el presupuesto
     const pre = this.datos?.precarga;
@@ -99,6 +111,19 @@ export class AltaOrdenComponent {
 
       gremioCtrl?.updateValueAndValidity();
     });
+  }
+
+  private async cargarCajeros() {
+    this.cargandoCajeros = true;
+    try {
+      this.cajeros = await this.cajerosService.listarActivos();
+      if (this.cajeros.length === 1) this.ordenForm.patchValue({ cajeroId: this.cajeros[0].id });
+    } catch (e) {
+      console.error('Error cargando cajeros:', e);
+      this.cajeros = [];
+    } finally {
+      this.cargandoCajeros = false;
+    }
   }
 
   /** Mientras escribe nombre / apellido: coincidencias (desde 3 letras) */
@@ -180,7 +205,15 @@ export class AltaOrdenComponent {
   }
 
   onSubmit(): void {
-    if (this.ordenForm.invalid) return;
+    if (this.ordenForm.invalid) {
+      this.ordenForm.markAllAsTouched();
+      return;
+    }
+    const cajero = this.cajeros.find(c => c.id === this.ordenForm.value.cajeroId);
+    if (!cajero) {
+      this.toastService.toastMessage('Elegí quién da de alta la orden.', 'red', 2500);
+      return;
+    }
 
     this.cargando = true;
 
@@ -210,7 +243,10 @@ export class AltaOrdenComponent {
         colorEquipo: this.ordenForm.value.colorEquipo,
         estado: 'Pendiente',
         fechaIngreso: new Date(),
+        // Sin DNI: la orden se puede consultar con el link público
+        altaPor: { id: String(cajero.id), nombre: cajero.nombre, apellido: cajero.apellido },
         garantia: this.ordenForm.value.garantia,
+        reingreso: !!this.ordenForm.value.reingreso,
         observaciones: Array.isArray(this.ordenForm.value.observaciones)
           ? this.ordenForm.value.observaciones
           : this.ordenForm.value.observaciones

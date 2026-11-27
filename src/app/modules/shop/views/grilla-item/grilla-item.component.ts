@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, HostListener, OnDestroy } from '@angular/core';
 import { Producto } from '../../models/producto.model';
 import { ProductosService } from '../../services/productos.service';
 import { AuthService } from 'src/app/modules/auth/services/auth.service';
@@ -7,13 +7,18 @@ import { EquiposService, RUBRO_EQUIPOS } from 'src/app/modules/admin/services/eq
 import { InfoEmpresaService } from 'src/app/shared/services/info-empresa.service';
 import { precioEquipoEnPesos, cotizacionEquipos } from 'src/app/shared/utils/equipos-tienda';
 import { AnalyticsService } from 'src/app/shared/services/analytics.service';
+import { Subscription } from 'rxjs';
+import { ReinicioFiltrosService } from 'src/app/shared/services/reinicio-filtros.service';
+import { DetalleModalService } from '../../services/detalle-modal.service';
+import { ToastService } from 'src/app/shared/services/toast.service';
+import { esUniversal, modelosDeProducto, nombreModelo, ordenarModelos } from 'src/app/shared/utils/modelos-iphone';
 
 @Component({
   selector: 'app-grilla-item',
   templateUrl: './grilla-item.component.html',
   styleUrls: ['./grilla-item.component.css']
 })
-export class GrillaItemComponent {
+export class GrillaItemComponent implements OnDestroy {
 
   Math = Math;
   window = window;
@@ -49,9 +54,14 @@ export class GrillaItemComponent {
 
   /** Cuántos filtros hay aplicados (sin contar el buscador) */
   get filtrosActivos(): number {
-    return [this.filtroRubro, this.filtroSubrubro, this.filtroMarca, this.soloDestacados,
-      this.precioMin != null && (this.precioMin as any) !== '', this.precioMax != null && (this.precioMax as any) !== '']
-      .filter(Boolean).length;
+    return [this.filtroRubro, this.filtroSubrubro, this.filtroMarca, this.soloDestacados].filter(Boolean).length;
+  }
+
+  /** Rubro elegido desde la lista (al cambiar de rubro se limpia el subrubro) */
+  elegirRubro(rubro: string) {
+    if (this.filtroRubro !== rubro) this.filtroSubrubro = '';
+    this.filtroRubro = rubro;
+    this.filtrarProductos();
   }
 
   limpiarFiltros() {
@@ -65,6 +75,49 @@ export class GrillaItemComponent {
   }
   //public productos: Producto[] = [];
 
+  // =====================================================
+  // 📱 "¿Qué iPhone tenés?" (solo minoristas; no se guarda: sirve para buscarle a otro)
+  // =====================================================
+  modeloIphone = '';
+  incluirUniversales = false;
+  /** Modelos que aparecen en el catálogo, con cuántos productos tiene cada uno (más nuevos primero) */
+  modelosDisponibles: { clave: string; nombre: string; cantidad: number }[] = [];
+  private modelosPorProducto = new Map<any, string[]>();
+
+  get nombreModeloIphone(): string {
+    return this.modeloIphone ? nombreModelo(this.modeloIphone) : '';
+  }
+
+  elegirModeloIphone() {
+    this.filtrarProductos();
+  }
+
+  quitarModeloIphone() {
+    this.modeloIphone = '';
+    this.incluirUniversales = false;
+    this.filtrarProductos();
+  }
+
+  private calcularModelos() {
+    this.modelosPorProducto.clear();
+    const cuenta = new Map<string, number>();
+    for (const p of this.productosOriginal) {
+      const ms = modelosDeProducto(p);
+      this.modelosPorProducto.set(p, ms);
+      if (!p.ventaMinorista) continue;
+      ms.forEach(m => cuenta.set(m, (cuenta.get(m) || 0) + 1));
+    }
+    this.modelosDisponibles = ordenarModelos([...cuenta.keys()])
+      .map(clave => ({ clave, nombre: nombreModelo(clave), cantidad: cuenta.get(clave) || 0 }));
+    if (this.modeloIphone && !cuenta.has(this.modeloIphone)) this.modeloIphone = '';
+  }
+
+  private coincideModelo(p: Producto): boolean {
+    if (this.esMayorista || !this.modeloIphone) return true;
+    const ms = this.modelosPorProducto.get(p) || [];
+    return ms.includes(this.modeloIphone) || (this.incluirUniversales && esUniversal(p, ms));
+  }
+
   /** 📱 Equipos disponibles (se muestran como un rubro más: "Equipos") */
   private equiposTienda: any[] = [];
   private productosSolo: Producto[] = [];
@@ -76,8 +129,49 @@ export class GrillaItemComponent {
     private authService: AuthService,
     private route: ActivatedRoute,
     private equiposService: EquiposService,
-    private infoEmpresaService: InfoEmpresaService
+    private infoEmpresaService: InfoEmpresaService,
+    private reinicioFiltros: ReinicioFiltrosService,
+    private detalleModal: DetalleModalService,
+    private toastService: ToastService
   ) { }
+
+  /** 📱 Link compartido de un equipo (/productos?equipo=<id>): se abre su detalle cuando estén cargados */
+  private equipoPendiente: string | null = null;
+  private equiposCargados = false;
+
+  private abrirEquipoPendiente() {
+    if (!this.equipoPendiente || !this.equiposCargados) return;
+    const id = this.equipoPendiente;
+    this.equipoPendiente = null;
+    const equipo = this.equiposTienda.find(e => e.id === id);
+    if (equipo) {
+      this.detalleModal.abrirEquipo(equipo, this.esMayorista);
+    } else {
+      this.toastService.toastMessage('Ese equipo ya no está disponible. Mirá los otros equipos que tenemos.', 'orange', 4000);
+    }
+  }
+
+  private subs: Subscription[] = [];
+  /** La primera lectura de la URL (al entrar) no borra los filtros que se restauran al volver de un producto */
+  private primeraLecturaUrl = true;
+
+  ngOnDestroy(): void {
+    this.subs.forEach(s => s.unsubscribe());
+  }
+
+  /** Todo el catálogo, sin filtros ni búsqueda (link "Productos" o URL sin rubro) */
+  private verTodo() {
+    this.filtroNombre = '';
+    this.filtroRubro = '';
+    this.filtroSubrubro = '';
+    this.filtroMarca = '';
+    this.precioMin = null;
+    this.precioMax = null;
+    this.soloDestacados = false;
+    this.paginaActual = 1;
+    this.filtrarProductos();
+    window.scrollTo(0, 0);
+  }
 
   /** Equipo convertido al formato de la grilla (para filtros y búsqueda) */
   private equipoComoProducto(e: any): any {
@@ -102,6 +196,7 @@ export class GrillaItemComponent {
     this.productosOriginal = [...this.productosSolo, ...this.equiposTienda.map(e => this.equipoComoProducto(e))];
     this.rubros = [...new Set(this.productosOriginal.map(p => p.rubro))];
     this.marcas = [...new Set(this.productosSolo.map(p => p.marca))];
+    this.calcularModelos();
   }
 
   private async cargarEquipos() {
@@ -111,8 +206,10 @@ export class GrillaItemComponent {
       console.error('No se pudieron cargar los equipos', e);
       this.equiposTienda = [];
     }
+    this.equiposCargados = true;
     this.unirCatalogo();
     this.filtrarProductos(false);
+    this.abrirEquipoPendiente();
   }
 
   ngOnInit(): void {
@@ -122,19 +219,34 @@ export class GrillaItemComponent {
     });
     this.cargarEquipos();
 
-     this.route.queryParams.subscribe(params => {
+    // Rubro que viene en la URL (ej. desde las categorías del inicio: /productos?rubro=Equipos).
+    // Si después van a /productos sin rubro (link "Productos" de arriba), se ve todo de nuevo.
+    this.subs.push(this.route.queryParams.subscribe(params => {
+      const rubro = params['rubro'] || '';
+      const primera = this.primeraLecturaUrl;
+      this.primeraLecturaUrl = false;
+      // Link compartido de un equipo: atrás se ven los equipos y arriba su detalle
+      if (params['equipo']) {
+        this.equipoPendiente = String(params['equipo']);
+        if (!rubro) {
+          this.filtroSubrubro = '';
+          this.filtroRubro = RUBRO_EQUIPOS;
+          this.filtrarProductos();
+        }
+        this.abrirEquipoPendiente();
+        if (!rubro) return;
+      }
+      if (rubro) {
+        if (this.filtroRubro !== rubro) this.filtroSubrubro = '';
+        this.filtroRubro = rubro;
+        this.filtrarProductos();
+      } else if (!primera) {
+        this.verTodo();
+      }
+    }));
 
-    const rubro = params['rubro'];
-
-    if (rubro) {
-
-      this.filtroRubro = rubro;
-
-      this.filtrarProductos();
-
-    }
-
-  });
+    // "Productos" estando ya en /productos (misma URL: Angular no navega)
+    this.subs.push(this.reinicioFiltros.reiniciar$.subscribe(() => this.verTodo()));
 
     const estado = history.state.filtrosRestaurar;
 
@@ -208,26 +320,8 @@ export class GrillaItemComponent {
       ? this.coincideBusqueda(p.descripcion, this.filtroNombre)
       : true;
 
-      // 👇 precio correcto según tipo de cliente (los equipos, convertidos a pesos)
-      const precios = (p as any).esEquipo
-        ? [precioEquipoEnPesos((p as any).equipo, this.esMayorista, this.dolar)]
-        : p.variantes?.length
-        ? p.variantes.map(v =>
-          this.esMayorista ? v.precioMayorista : v.precioMinorista
-        )
-        : [this.esMayorista ? p.precioMayorista : p.precioMinorista];
-
-      const preciosValidos = precios.filter(pr => typeof pr === 'number' && pr > 0);
-
-      const precioMinOk = this.precioMin !== null
-        ? preciosValidos.some(pr => pr >= this.precioMin!)
-        : true;
-
-      const precioMaxOk = this.precioMax !== null
-        ? preciosValidos.some(pr => pr <= this.precioMax!)
-        : true;
-
-      return tipoVentaOk && rubroOk && subrubroOk && destacadoOk && precioMinOk && precioMaxOk && marcaOk && nombreOk;
+      return tipoVentaOk && rubroOk && subrubroOk && destacadoOk && marcaOk && nombreOk
+        && this.coincideModelo(p);
     });
 
     if (resetPagina) {
@@ -264,11 +358,21 @@ export class GrillaItemComponent {
   }
 
 
+  /** En el celular el paginador muestra menos números (para que entre en un renglón) */
+  esMovil = typeof window !== 'undefined' && window.innerWidth < 576;
+
+  @HostListener('window:resize')
+  alCambiarTamano() {
+    this.esMovil = window.innerWidth < 576;
+  }
+
   get paginas(): (number | string)[] {
 
     const total = this.totalPaginas;
+    // Páginas a cada lado de la actual: 2 en compu, 1 en el celular
+    const vecinas = this.esMovil ? 1 : 2;
 
-    if (total <= 7) {
+    if (total <= vecinas * 2 + 3) {
       return Array.from({ length: total }, (_, i) => i + 1);
     }
 
@@ -276,16 +380,20 @@ export class GrillaItemComponent {
 
     paginas.push(1);
 
-    let inicio = Math.max(2, this.paginaActual - 2);
-    let fin = Math.min(total - 1, this.paginaActual + 2);
+    let inicio = Math.max(2, this.paginaActual - vecinas);
+    let fin = Math.min(total - 1, this.paginaActual + vecinas);
 
-    if (this.paginaActual <= 4) {
-      fin = 5;
+    if (this.paginaActual <= vecinas + 2) {
+      fin = vecinas * 2 + 1;
     }
 
-    if (this.paginaActual >= total - 3) {
-      inicio = total - 4;
+    if (this.paginaActual >= total - (vecinas + 1)) {
+      inicio = total - vecinas * 2;
     }
+
+    // Si los "..." taparían una sola página, se muestra el número directamente
+    if (inicio === 3) inicio = 2;
+    if (fin === total - 2) fin = total - 1;
 
     if (inicio > 2) {
       paginas.push('...');

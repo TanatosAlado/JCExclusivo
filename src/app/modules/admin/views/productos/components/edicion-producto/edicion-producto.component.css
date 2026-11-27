@@ -167,6 +167,17 @@
   margin: -6px 0 12px;
   font-size: 0.82rem;
   color: var(--tinta-3);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ayuda mat-icon {
+  font-size: 18px;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  color: var(--acento);
 }
 
 .grilla {
@@ -379,7 +390,16 @@ mat-form-field {
   text-align: right;
 }
 
-.modelo, .etiqueta-actual {
+.celda.modelo-input {
+  min-width: 110px;
+}
+
+.celda.modelo-input.falta {
+  border-color: #e0a800;
+  background: #fffbea;
+}
+
+.etiqueta-actual {
   display: block;
   margin-top: 2px;
   font-size: 0.75rem;
@@ -475,3 +495,18 @@ mat-form-field {
     height: 48px;
   }
 }
+.solo-lectura { color: var(--tinta-3, #6b7280); cursor: default; }
+
+/* 🎨 Color a elección (familias) */
+.familias-ayuda { margin: 0 0 8px; }
+.familias-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.familia-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px 4px 4px; border: 1px solid #cfd6e0; border-radius: 999px;
+  background: #fff; color: #33415c; font-size: 12.5px; cursor: pointer;
+  opacity: .6; transition: opacity .15s, border-color .15s, box-shadow .15s;
+}
+.familia-chip:hover { opacity: .9; }
+.familia-chip.activa { opacity: 1; border-color: #1f4e79; box-shadow: 0 0 0 2px rgba(31, 78, 121, .18); font-weight: 600; }
+.familia-muestra { width: 20px; height: 20px; border-radius: 50%; border: 1px solid rgba(0,0,0,.25); flex: none; }
+.familias-resumen { display: block; margin-top: 8px; color: #5b6b80; }

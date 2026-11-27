@@ -15,3 +15,12 @@ h2 { font-size: 1.1rem; }
 .qr-bloque img { width: 130px; height: 130px; }
 .comprobantes { list-style: none; padding: 0; margin: 0; font-size: 0.88rem; }
 .archivo { max-width: 320px; }
+
+/* 💳 Mercado Pago */
+.btn-mp { background: #009ee3; border-color: #009ee3; color: #fff; font-weight: 600; }
+.btn-mp:hover:not(:disabled) { background: #0087c2; color: #fff; }
+.estado-pago.mp-iniciado { background: #fff3cd; color: #7a5200; }
+.estado-pago.mp-pendiente { background: #cff4fc; color: #055160; }
+.estado-pago.mp-aprobado { background: #d1e7dd; color: #0f5132; }
+.estado-pago.mp-rechazado { background: #f8d7da; color: #842029; }
+.estado-pago.mp-vencido, .estado-pago.mp-devuelto { background: #e9ecef; color: #495057; }

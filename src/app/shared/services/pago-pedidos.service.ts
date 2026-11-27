@@ -18,11 +18,16 @@ export class PagoPedidosService {
 
   constructor(private firestore: Firestore, private storage: Storage, private auditoria: AuditoriaService) { }
 
-  /** El pedido por su id (pendiente o finalizado), para el link del cliente */
+  /** El pedido por su id (pendiente, finalizado o cancelado), para el link del cliente */
   async pedido(id: string): Promise<{ coleccion: string; pedido: any } | null> {
-    for (const coleccion of ['Pedidos Pendientes', 'Pedidos Finalizados']) {
-      const snap = await getDoc(doc(this.firestore, coleccion, id));
-      if (snap.exists()) return { coleccion, pedido: { id: snap.id, ...(snap.data() as any) } };
+    for (const coleccion of ['Pedidos Pendientes', 'Pedidos Finalizados', 'Pedidos Eliminados']) {
+      try {
+        const snap = await getDoc(doc(this.firestore, coleccion, id));
+        if (snap.exists()) return { coleccion, pedido: { id: snap.id, ...(snap.data() as any) } };
+      } catch (e) {
+        // Eliminados: si las reglas todavía no lo permiten, se sigue como antes
+        if (coleccion !== 'Pedidos Eliminados') throw e;
+      }
     }
     return null;
   }

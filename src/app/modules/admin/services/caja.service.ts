@@ -153,12 +153,21 @@ getIngresosLocal(fechaInicio: Date, fechaFin: Date) {
         const esCobroCuenta = data.tipoVenta === 'cobrocuenta';
         const esCobroCuota = data.tipoVenta === 'cobrocuota';
         const esRefinanciacion = data.tipoVenta === 'refinanciacion';
+        const esPedidoWeb = data.tipoVenta === 'pedidoweb';
+        const esSena = data.tipoVenta === 'sena';
+        const esDevolucionSena = data.tipoVenta === 'devolucionsena';
         const ticket = data.nroTicket ? ` · Ticket ${String(data.nroTicket).padStart(8, '0')}` : '';
         const aCuenta = aCuentaDeVenta(data);
-        const descripcion = (esRefinanciacion
+        const descripcion = (esSena
+          ? `Seña Nº ${String(data.saldoFavor?.numero ?? '').padStart(6, '0')} - ${cliente}`
+          : esDevolucionSena
+          ? `Devolución de seña Nº ${String(data.saldoFavor?.numero ?? '').padStart(6, '0')} - ${cliente}`
+          : esRefinanciacion
           ? `Entrega refinanciación crédito de la casa - ${cliente}`
           : esDevolucion
           ? `Devolución de productos (ticket ${String(data.ventaOriginal?.nroTicket ?? '').padStart(8, '0')}) - ${cliente}`
+          : esPedidoWeb
+          ? `Cobro pedido web #${data.pedido?.nroPedido ?? '?'} - ${cliente}`
           : esReparacion
           ? (Array.isArray(data.ordenes) && data.ordenes.length > 1
             ? `Cobro reparación órdenes ${data.ordenes.map((o: any) => '#' + (o.numeroOrden ?? '?')).join(', ')} - ${cliente}`
@@ -176,7 +185,7 @@ getIngresosLocal(fechaInicio: Date, fechaFin: Date) {
         return pagos.map((pago, i) => <Movimiento>{
           id: docSnap.id,
           ventaId: docSnap.id,
-          tipo: esDevolucion ? 'egreso' : 'ingreso',    // ↩ la devolución es plata que sale
+          tipo: esDevolucion || esDevolucionSena ? 'egreso' : 'ingreso',    // ↩ la devolución es plata que sale
           descripcion: (pagos.length > 1 ? `${descripcion} (pago ${i + 1} de ${pagos.length})` : descripcion) +
             (pago.detalle ? ` · ${pago.detalle}` : ''),   // tarjeta: nº de operación del posnet
           monto: Math.abs(pago.monto),
@@ -408,4 +417,4 @@ parseFecha(fechaStr: string): Date {
 //   localStorage.removeItem(this.STORAGE_KEY);
 // }
 
-}
+}

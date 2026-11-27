@@ -43,13 +43,20 @@
                                             (click)="alternarPorVerificar()">
                                             💳 Pagos por verificar <span class="badge bg-dark ms-1" *ngIf="cantidadPorVerificar">{{ cantidadPorVerificar }}</span>
                                         </button>
+                                        <!-- 🔔 Clientes que pidieron aviso de productos sin stock -->
+                                        <a routerLink="/gestiones/avisos-stock" class="btn btn-sm btn-outline-success">🔔 Avisos de stock</a>
                                     </div>
                                     <div class="tabla-scroll">
                                         <table mat-table [dataSource]="datasourcePedidosPendientes"
                                             class="mat-elevation-z8 responsive-table">
                                             <ng-container matColumnDef="numero">
                                                 <th mat-header-cell *matHeaderCellDef class="cabecera">N° Pedido</th>
-                                                <td mat-cell *matCellDef="let pedidos">#{{ pedidos.nroPedido }}</td>
+                                                <td mat-cell *matCellDef="let pedidos">
+                                                    #{{ pedidos.nroPedido }}
+                                                    <span class="estado-prep d-block mt-1" [ngClass]="preparacion(pedidos).estado">
+                                                        {{ textoPrep(pedidos) }}<ng-container *ngIf="preparacion(pedidos).estado === 'preparacion' && progreso(pedidos).total"> · {{ progreso(pedidos).tildados }}/{{ progreso(pedidos).total }}</ng-container>
+                                                    </span>
+                                                </td>
                                             </ng-container>
 
                                             <ng-container matColumnDef="hora">
@@ -85,6 +92,8 @@
                                                 </th>
                                                 <td mat-cell *matCellDef="let pedidos">{{ pedidos.pago }}
                                                     <span *ngIf="pedidos.pagoTransferencia as pt" class="estado-pago d-block mt-1" [ngClass]="pt.estado">{{ textoEstadoPago[pt.estado] }}</span>
+                                                    <span *ngIf="pedidos.pagoMercadoPago as mp" class="estado-pago d-block mt-1" [ngClass]="'mp-' + mp.estado"
+                                                        [title]="mp.revisar || ''">{{ mp.revisar ? '⚠️ ' : '' }}{{ textoEstadoMP[mp.estado] || mp.estado }}</span>
                                                 </td>
                                             </ng-container>
                                             <ng-container matColumnDef="total">
@@ -99,18 +108,11 @@
                                             <ng-container matColumnDef="acciones">
                                                 <th mat-header-cell *matHeaderCellDef class="cabecera">Acciones</th>
                                                 <td mat-cell *matCellDef="let pedidos">
-                                                    <a (click)="showCarritoPedidoPendiente(pedidos.id)" class="pointer"
-                                                        title="Ver Pedido">
-                                                        <i class="fa-solid fa-eye"></i>
-                                                    </a>
-                                                    <a (click)="this.moverDocumento(pedidos.id,'Pedidos Pendientes','Pedidos Finalizados')"
-                                                        class="pointer" title="Finalizar Pedido">
-                                                        <i class="fa-solid fa-circle-check"></i>
-                                                    </a>
-                                                    <a (click)="openConfirmDialog(pedidos.id,'Pedidos Pendientes')"
-                                                        class="pointer" title="Eliminar Pedido">
-                                                        <i class="fa-solid fa-trash"></i>
-                                                    </a>
+                                                    <div class="acciones-tabla">
+                                                        <a (click)="showCarritoPedidoPendiente(pedidos.id)" class="accion-tabla ver" title="Ver Pedido"><i class="fa-solid fa-eye"></i></a>
+                                                        <a (click)="finalizarPedido(pedidos)" class="accion-tabla ok" title="Finalizar Pedido"><i class="fa-solid fa-circle-check"></i></a>
+                                                        <a (click)="openConfirmDialog(pedidos.id,'Pedidos Pendientes')" class="accion-tabla eliminar" title="Eliminar Pedido"><i class="fa-solid fa-trash"></i></a>
+                                                    </div>
                                                 </td>
                                             </ng-container>
 
@@ -175,6 +177,8 @@
                                                 </th>
                                                 <td mat-cell *matCellDef="let pedidos">{{ pedidos.pago }}
                                                     <span *ngIf="pedidos.pagoTransferencia as pt" class="estado-pago d-block mt-1" [ngClass]="pt.estado">{{ textoEstadoPago[pt.estado] }}</span>
+                                                    <span *ngIf="pedidos.pagoMercadoPago as mp" class="estado-pago d-block mt-1" [ngClass]="'mp-' + mp.estado"
+                                                        [title]="mp.revisar || ''">{{ mp.revisar ? '⚠️ ' : '' }}{{ textoEstadoMP[mp.estado] || mp.estado }}</span>
                                                 </td>
                                             </ng-container>
                                             <ng-container matColumnDef="total">
@@ -189,18 +193,11 @@
                                             <ng-container matColumnDef="acciones">
                                                 <th mat-header-cell *matHeaderCellDef class="cabecera">Acciones</th>
                                                 <td mat-cell *matCellDef="let pedidos">
-                                                    <a (click)="showCarritoPedidoFinalizado(pedidos.id)" class="pointer"
-                                                        title="Ver Pedido">
-                                                        <i class="fa-solid fa-eye"></i>
-                                                    </a>
-                                                    <a (click)="this.moverDocumento(pedidos.id,'Pedidos Finalizados','Pedidos Pendientes')"
-                                                        class="pointer" title="Pasar a Pendiente">
-                                                        <i class="fa-solid fa-hourglass-half"></i>
-                                                    </a>
-                                                    <a (click)="openConfirmDialog(pedidos.id,'Pedidos Finalizados')"
-                                                        class="pointer" title="Eliminar Pedido">
-                                                        <i class="fa-solid fa-trash"></i>
-                                                    </a>
+                                                    <div class="acciones-tabla">
+                                                        <a (click)="showCarritoPedidoFinalizado(pedidos.id)" class="accion-tabla ver" title="Ver Pedido"><i class="fa-solid fa-eye"></i></a>
+                                                        <a (click)="this.moverDocumento(pedidos.id,'Pedidos Finalizados','Pedidos Pendientes')" class="accion-tabla pendiente" title="Pasar a Pendiente"><i class="fa-solid fa-hourglass-half"></i></a>
+                                                        <a (click)="openConfirmDialog(pedidos.id,'Pedidos Finalizados')" class="accion-tabla eliminar" title="Eliminar Pedido"><i class="fa-solid fa-trash"></i></a>
+                                                    </div>
                                                 </td>
                                             </ng-container>
                                             <tr mat-header-row *matHeaderRowDef="columnsPedidosFinalizados"></tr>
@@ -264,6 +261,8 @@
                                                 </th>
                                                 <td mat-cell *matCellDef="let pedidos">{{ pedidos.pago }}
                                                     <span *ngIf="pedidos.pagoTransferencia as pt" class="estado-pago d-block mt-1" [ngClass]="pt.estado">{{ textoEstadoPago[pt.estado] }}</span>
+                                                    <span *ngIf="pedidos.pagoMercadoPago as mp" class="estado-pago d-block mt-1" [ngClass]="'mp-' + mp.estado"
+                                                        [title]="mp.revisar || ''">{{ mp.revisar ? '⚠️ ' : '' }}{{ textoEstadoMP[mp.estado] || mp.estado }}</span>
                                                 </td>
                                             </ng-container>
                                             <ng-container matColumnDef="total">
@@ -278,18 +277,11 @@
                                             <ng-container matColumnDef="acciones">
                                                 <th mat-header-cell *matHeaderCellDef class="cabecera">Acciones</th>
                                                 <td mat-cell *matCellDef="let pedidos">
-                                                    <a (click)="showCarritoPedidoEliminado(pedidos.id)" class="pointer"
-                                                        title="Ver Pedido">
-                                                        <i class="fa-solid fa-eye"></i>
-                                                    </a>
-                                                    <a (click)="this.moverDocumento(pedidos.id,'Pedidos Eliminados','Pedidos Pendientes')"
-                                                        class="pointer" title="Pasar a Pendiente">
-                                                        <i class="fa-solid fa-rotate-left"></i>
-                                                    </a>
-                                                    <a (click)="openConfirmDialogDel(pedidos.id,'Pedidos Eliminados')"
-                                                        class="pointer" title="Eliminar Pedido">
-                                                        <i class="fa-solid fa-trash"></i>
-                                                    </a>
+                                                    <div class="acciones-tabla">
+                                                        <a (click)="showCarritoPedidoEliminado(pedidos.id)" class="accion-tabla ver" title="Ver Pedido"><i class="fa-solid fa-eye"></i></a>
+                                                        <a (click)="this.moverDocumento(pedidos.id,'Pedidos Eliminados','Pedidos Pendientes')" class="accion-tabla pendiente" title="Pasar a Pendiente"><i class="fa-solid fa-rotate-left"></i></a>
+                                                        <a (click)="openConfirmDialogDel(pedidos.id,'Pedidos Eliminados')" class="accion-tabla eliminar" title="Eliminar Pedido"><i class="fa-solid fa-trash"></i></a>
+                                                    </div>
                                                 </td>
                                             </ng-container>
                                             <tr mat-header-row *matHeaderRowDef="columnsPedidosEliminados"></tr>
@@ -312,57 +304,160 @@
                 </div>
                 <!-- MODAL PARA VER EL FORM DEL PEDIDO DEL CLIENTE -->
                 <div *ngIf="showFormPedido">
-                    <div class="carrito-container" *ngIf="showCarroPedido && pedidoEncontrado">
-                        <a (click)="showBodyPedidos()" class="add-icon-pedido" title="Ver Tabla Pedido">
-                            <i class="fa-solid fa-table-list"></i>
-                        </a>
-                        <h3>Pedido #{{pedidoEncontrado.nroPedido}} - {{pedidoEncontrado.nombreCliente}}
-                            {{pedidoEncontrado.apellidoCliente}}</h3>
-                        <div *ngFor="let carro of pedidoEncontrado.carrito" class="producto">
-                            <div class="contenedor-imagen-pedido">
-                                <img [src]="carro.imagen" alt="Producto" class="imagen-pedido">
+                    <div class="vp" *ngIf="showCarroPedido && pedidoEncontrado">
+                        <!-- Barra superior -->
+                        <div class="vp-barra">
+                            <button type="button" class="vp-volver" (click)="showBodyPedidos()" title="Volver a la lista de pedidos">
+                                <i class="fas fa-arrow-left"></i> Volver a pedidos
+                            </button>
+                            <button type="button" class="vp-imprimir" (click)="abrirModalImpresion()" title="Imprimir pedido">
+                                <i class="fas fa-print"></i> Imprimir
+                            </button>
+                        </div>
 
-                          
-
-                            </div>
-
-                                <!-- COLOR DEL PRODUCTO --> 
-                            <div *ngIf="carro.color" 
-                                class="color-producto" 
-                                [style.background-color]="carro.color" 
-                                [title]="'Color: ' + carro.color"> 
-                            </div>
-
-                            <!-- MODELO DEL PRODUCTO --> 
-                             <div *ngIf="carro.modelo" 
-                                class="modelo-producto"> 
-                                Modelo: {{ carro.modelo }} 
-                            </div>
-
-                            <div class="detalle">
-                                <p>{{carro.nombre}}</p>
-                                <small *ngIf="carro.tipo === 'equipo'" class="text-muted d-block">
-                                    📱 Equipo · IMEI {{ carro.equipo?.imei }} · {{ carro.equipo?.color }} · Grado {{ carro.equipo?.grado }} · Batería {{ carro.equipo?.bateria }}%
-                                </small>
-                                <div *ngIf="!carro.editandoCantidad; else inputCantidad"
-                                    (click)="this.activeTab === 1 && carro.tipo !== 'equipo' && activarEdicion(carro)">
-                                    <span class="cantidad-label">Cantidad: {{carro.cantidad}}</span>
+                        <!-- Encabezado -->
+                        <div class="vp-encabezado">
+                            <div>
+                                <h3 class="vp-titulo">Pedido #{{ pedidoEncontrado.nroPedido }}</h3>
+                                <div class="vp-fecha" *ngIf="pedidoEncontrado.fecha">
+                                    <i class="far fa-calendar"></i> {{ pedidoEncontrado.fecha }}
                                 </div>
-                                <ng-template #inputCantidad>
-                                    <input type="number" class="input-cantidad" [(ngModel)]="carro.cantidad" min="1"
-                                        (blur)="desactivarEdicion(carro)" (keydown.enter)="desactivarEdicion(carro)"
-                                        (ngModelChange)="actualizarTotal()"
-                                        style="width: 5%; padding: 10px; font-size: 1rem; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; outline: none;">
-                                </ng-template>
                             </div>
-                            <div class="precio"
-                                style="font-weight: bold; margin-left: 15px; display: flex; align-items: center; gap: 10px;">
-                                {{ getPrecioProducto(carro) * carro.cantidad | currency:'ARS' }}
-                                <i *ngIf="showDeleteCarro" class="fas fa-trash-alt"
-                                    style="color:var( --color-primario); cursor: pointer;" (click)="eliminarProductoCarro(carro)"></i>
+                            <span class="vp-estado" [ngClass]="claseEstadoPedido">{{ textoEstadoPedido }}</span>
+                        </div>
+
+                        <!-- 📦 Preparación (solo pendientes): estado + progreso de los tildes -->
+                        <div class="vp-prep" *ngIf="activeTab === 1">
+                            <div class="vp-prep-estados" role="group" aria-label="Estado de preparación">
+                                <button type="button" *ngFor="let e of estadosPreparacion" class="vp-prep-btn" [ngClass]="e.valor"
+                                    [class.activo]="preparacion(pedidoEncontrado).estado === e.valor"
+                                    [disabled]="guardandoPreparacion" (click)="cambiarEstadoPrep(e.valor)">
+                                    {{ e.icono }} {{ e.texto }}
+                                </button>
+                            </div>
+                            <div class="vp-prep-progreso" *ngIf="progreso(pedidoEncontrado).total as total">
+                                <div class="barra"><div class="relleno" [style.width.%]="progreso(pedidoEncontrado).tildados * 100 / total"></div></div>
+                                <span>{{ progreso(pedidoEncontrado).tildados }} de {{ total }} artículos preparados</span>
+                            </div>
+                            <small class="vp-prep-ayuda">Tildá cada artículo a medida que lo buscás. Con todos tildados pasa solo a "Listo para facturar".</small>
+                        </div>
+
+                        <!-- Datos del pedido -->
+                        <div class="vp-datos">
+                            <div class="vp-dato">
+                                <div class="vp-dato-titulo"><i class="fas fa-user"></i> Cliente</div>
+                                <div class="vp-dato-principal">{{ pedidoEncontrado.nombreCliente || pedidoEncontrado.user || 'Sin nombre' }} {{ pedidoEncontrado.apellidoCliente }}</div>
+                                <div *ngIf="pedidoEncontrado.telefono" class="vp-dato-linea"><i class="fas fa-phone"></i> {{ pedidoEncontrado.telefono }}</div>
+                                <div *ngIf="pedidoEncontrado.mail" class="vp-dato-linea"><i class="fas fa-envelope"></i> {{ pedidoEncontrado.mail }}</div>
+                            </div>
+                            <div class="vp-dato">
+                                <div class="vp-dato-titulo"><i class="fas fa-truck"></i> Entrega</div>
+                                <div class="vp-dato-principal">{{ pedidoEncontrado.entrega || 'Sin dato' }}</div>
+                                <div *ngIf="pedidoEncontrado.domicilioEntrega && pedidoEncontrado.domicilioEntrega !== 'S/E'" class="vp-dato-linea">
+                                    <i class="fas fa-map-marker-alt"></i> {{ pedidoEncontrado.domicilioEntrega }}
+                                </div>
+                            </div>
+                            <div class="vp-dato">
+                                <div class="vp-dato-titulo"><i class="fas fa-wallet"></i> Pago</div>
+                                <div class="vp-dato-principal">{{ pedidoEncontrado.pago && pedidoEncontrado.pago !== 'S/P' ? pedidoEncontrado.pago : 'Sin dato' }}</div>
+                                <div *ngIf="pedidoEncontrado.cupon?.codigo" class="vp-dato-linea"><i class="fas fa-ticket-alt"></i> Cupón {{ pedidoEncontrado.cupon.codigo }}</div>
+                                <div *ngIf="pedidoEncontrado.puntosUsados > 0" class="vp-dato-linea"><i class="fas fa-star"></i> Usó {{ pedidoEncontrado.puntosUsados }} puntos</div>
                             </div>
                         </div>
-                        <div class="total">Total: {{ totalPedido(pedidoEncontrado) | currency:'ARS' }}</div>
+
+                        <!-- 🛍️ Cobrado en Despacho -->
+                        <div *ngIf="pedidoEncontrado.cobroDespacho as cd" class="vp-cobro" [class.anulado]="cd.anulado">
+                            <i class="fas fa-cash-register"></i>
+                            <span *ngIf="!cd.anulado">Cobrado en el local · ticket <strong>{{ (cd.nroTicket + '').padStart(8, '0') }}</strong>
+                                · {{ cd.fecha | date:'dd/MM/yyyy HH:mm' }} · {{ cd.metodoPago }}<ng-container *ngIf="cd.cajero?.nombre"> · cobró {{ cd.cajero.nombre }}</ng-container></span>
+                            <span *ngIf="cd.anulado">El cobro en el local (ticket {{ (cd.nroTicket + '').padStart(8, '0') }}) se anuló: el pedido volvió a pendientes.</span>
+                        </div>
+
+                        <!-- Artículos (tipo factura) -->
+                        <div class="vp-tabla-marco">
+                            <table class="vp-tabla">
+                                <thead>
+                                    <tr>
+                                        <th *ngIf="activeTab === 1" class="col-check" title="Preparado">✔</th>
+                                        <th class="col-producto">Producto</th>
+                                        <th class="col-num">Cant.</th>
+                                        <th class="col-num">Precio unit.</th>
+                                        <th class="col-num">Subtotal</th>
+                                        <th *ngIf="showDeleteCarro" class="col-accion"><span class="visually-hidden">Quitar</span></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr *ngFor="let carro of pedidoEncontrado.carrito" [class.vp-tildado]="activeTab === 1 && estaTildado(carro)">
+                                        <td *ngIf="activeTab === 1" class="col-check" data-label="Preparado">
+                                            <input type="checkbox" class="vp-check" [checked]="estaTildado(carro)" [disabled]="guardandoPreparacion"
+                                                (change)="alternarArticulo(carro)" [attr.aria-label]="'Preparado: ' + carro.nombre">
+                                        </td>
+                                        <td class="col-producto">
+                                            <div class="vp-prod">
+                                                <div class="vp-img">
+                                                    <img *ngIf="carro.imagen; else sinImagen" [src]="carro.imagen" [alt]="carro.nombre">
+                                                    <ng-template #sinImagen><i class="fas fa-image"></i></ng-template>
+                                                </div>
+                                                <div class="vp-prod-texto">
+                                                    <div class="vp-prod-nombre">{{ carro.nombre }}
+                                                        <span *ngIf="carro.agregadoEnLocal" class="badge bg-info text-dark ms-1" title="Lo sumó al retirar en el local">agregado en el local</span>
+                                                    </div>
+                                                    <div class="vp-prod-meta">
+                                                        <span *ngIf="carro.modelo">Modelo: {{ carro.modelo }}</span>
+                                                        <span *ngIf="carro.color" class="vp-color">
+                                                            <span class="vp-color-punto" [style.background-color]="carro.color"></span> {{ carro.color }}
+                                                        </span>
+                                                        <span *ngIf="carro.moneda === 'USD'" class="vp-usd" title="Precio en dólares, pasado a pesos con la cotización del pedido">
+                                                            USD {{ carro.precioFinal | number:'1.0-2' }}
+                                                        </span>
+                                                    </div>
+                                                    <div *ngIf="carro.tipo === 'equipo'" class="vp-prod-meta">
+                                                        📱 IMEI {{ carro.equipo?.imei }} · {{ carro.equipo?.color }} · Grado {{ carro.equipo?.grado }} · Batería {{ carro.equipo?.bateria }}%
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td class="col-num" data-label="Cantidad">
+                                            <ng-container *ngIf="!carro.editandoCantidad; else inputCantidad">
+                                                <button *ngIf="activeTab === 1 && carro.tipo !== 'equipo'; else cantidadFija" type="button"
+                                                    class="vp-cant-editable" (click)="activarEdicion(carro)" title="Cambiar la cantidad">
+                                                    {{ carro.cantidad }} <i class="fas fa-pen"></i>
+                                                </button>
+                                                <ng-template #cantidadFija><span class="vp-cant">{{ carro.cantidad }}</span></ng-template>
+                                            </ng-container>
+                                            <ng-template #inputCantidad>
+                                                <input type="number" class="vp-input-cant" [(ngModel)]="carro.cantidad" min="1"
+                                                    (blur)="desactivarEdicion(carro)" (keydown.enter)="desactivarEdicion(carro)"
+                                                    (ngModelChange)="actualizarTotal()">
+                                            </ng-template>
+                                        </td>
+                                        <td class="col-num" data-label="Precio unit.">{{ getPrecioProducto(carro) | currency:'ARS':'symbol-narrow':'1.0-2' }}</td>
+                                        <td class="col-num vp-subtotal" data-label="Subtotal">{{ getPrecioProducto(carro) * carro.cantidad | currency:'ARS':'symbol-narrow':'1.0-2' }}</td>
+                                        <td *ngIf="showDeleteCarro" class="col-accion">
+                                            <button type="button" class="vp-quitar" (click)="eliminarProductoCarro(carro)" title="Quitar del pedido">
+                                                <i class="fas fa-trash-alt"></i>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- Totales -->
+                        <div class="vp-totales">
+                            <div class="vp-fila-total">
+                                <span>Subtotal ({{ unidadesPedido(pedidoEncontrado) }} {{ unidadesPedido(pedidoEncontrado) === 1 ? 'unidad' : 'unidades' }})</span>
+                                <span>{{ subtotalPedido(pedidoEncontrado) | currency:'ARS':'symbol-narrow':'1.0-2' }}</span>
+                            </div>
+                            <div class="vp-fila-total vp-descuento" *ngIf="descuentoVisible(pedidoEncontrado) > 0">
+                                <span>Descuentos <small>{{ textoDescuentos(pedidoEncontrado) }}</small></span>
+                                <span>−{{ descuentoVisible(pedidoEncontrado) | currency:'ARS':'symbol-narrow':'1.0-2' }}</span>
+                            </div>
+                            <div class="vp-fila-total vp-total">
+                                <span>Total</span>
+                                <span>{{ totalPedido(pedidoEncontrado) | currency:'ARS':'symbol-narrow':'1.0-2' }}</span>
+                            </div>
+                        </div>
 
                         <!-- 💳 Pago por transferencia -->
                         <div *ngIf="pedidoEncontrado.pagoTransferencia as pt" class="panel-pago">
@@ -390,16 +485,33 @@
                                 <button type="button" class="btn btn-outline-danger btn-sm" (click)="rechazarPago(pedidoEncontrado)" [disabled]="resolviendoPago || pt.estado === 'rechazado'">❌ Rechazar</button>
                             </div>
                         </div>
+                        <!-- 💳 Mercado Pago (lo actualiza solo el servidor) -->
+                        <div *ngIf="pedidoEncontrado.pagoMercadoPago as mp" class="panel-pago panel-mp">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                <strong>💳 Mercado Pago</strong>
+                                <span class="estado-pago" [ngClass]="'mp-' + mp.estado">{{ textoEstadoMP[mp.estado] || mp.estado }}</span>
+                            </div>
+                            <div *ngIf="mp.revisar" class="small text-danger fw-bold mt-1">⚠️ {{ mp.revisar }}</div>
+                            <ng-container *ngIf="mp.paymentId">
+                                <div class="small mt-1">
+                                    Pagado: <strong>{{ mp.montoPagado | currency:'ARS' }}</strong>
+                                    <span *ngIf="textoMedioMP(mp)" class="text-muted"> · {{ textoMedioMP(mp) }}</span>
+                                    <span *ngIf="mp.neto != null" class="text-muted"> · te queda {{ mp.neto | currency:'ARS' }} (después de la comisión)</span>
+                                </div>
+                                <div class="small text-muted">Operación Nº {{ mp.paymentId }}<span *ngIf="mp.fechaAprobado"> · {{ mp.fechaAprobado | date:'dd/MM/yyyy HH:mm' }}</span></div>
+                            </ng-container>
+                            <div *ngIf="mp.estado === 'rechazado'" class="small text-danger mt-1">Último intento rechazado: {{ mp.motivoRechazo }}</div>
+                            <div *ngIf="(mp.estado === 'iniciado' || mp.estado === 'rechazado') && vencimientoMP(mp) as vence" class="small text-muted mt-1">
+                                Si no paga hasta el {{ vence | date:'dd/MM HH:mm' }} h, el pedido se cancela solo y vuelve el stock.
+                            </div>
+                            <div *ngIf="pedidoEncontrado.canceladoAutomatico as c" class="small text-muted mt-1">🕒 {{ c.motivo }} ({{ c.fecha | date:'dd/MM/yyyy HH:mm' }})</div>
+                        </div>
                         <div *ngIf="totalEnDolares(pedidoEncontrado)" class="aviso-total-dolares">
                             <i class="fas fa-exclamation-triangle"></i>
                             Este pedido quedó guardado con el total en dólares ({{ pedidoEncontrado.total }}). Se muestra recalculado en pesos.
                             <button type="button" class="btn btn-sm btn-warning ms-2" (click)="corregirTotales(pedidoEncontrado)" [disabled]="corrigiendo">
                                 Guardar el total corregido
                             </button>
-                        </div>
-                        <div class="acciones-pedido">
-                            <i class="fas fa-print print-icon" title="Imprimir pedido" (click)="abrirModalImpresion()"
-                                style="cursor: pointer; margin-top: 20px; font-size: 1.3rem; color: #333;"></i>
                         </div>
 
                     </div>

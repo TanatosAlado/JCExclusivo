@@ -1,0 +1,21 @@
+/* 🖼 Fondo de la tienda: por defecto las letras "JC" del logo repetidas en diagonal (en ladrillo), como marca de agua.
+   Queda fijo mientras el contenido se desliza por encima. La imagen, el tamaño y la opacidad se eligen en
+   Gestiones → Fondo de la tienda (se aplican con [ngStyle], ver shared/utils/fondo-tienda.ts). */
+.fondo-tienda {
+  position: fixed;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
+  z-index: -1;               /* detrás de todo el contenido */
+  pointer-events: none;
+  background-image: url('../assets/imagenes/fondo-jc.png');
+  background-size: 92px 106px;    /* la imagen es del doble: se ve nítida en pantallas de alta definición */
+  background-repeat: repeat;
+  opacity: .11;              /* intensidad: subir o bajar para que se note más o menos */
+  transform: rotate(-24deg);
+}
+
+@media (max-width: 576px) {
+  .fondo-tienda { background-size: 74px 85px; }
+}

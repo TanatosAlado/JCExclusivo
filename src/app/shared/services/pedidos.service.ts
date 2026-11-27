@@ -4,6 +4,7 @@ import { addDoc, collection, collectionData, deleteDoc, doc, Firestore, getDoc, 
 import { Observable } from 'rxjs';
 import { Pedido } from 'src/app/modules/shop/models/pedido.model';
 import { AuditoriaService } from 'src/app/shared/services/auditoria.service';
+import { PreparacionPedido } from '../utils/preparacion-pedido';
 
 @Injectable({
   providedIn: 'root'
@@ -11,6 +12,18 @@ import { AuditoriaService } from 'src/app/shared/services/auditoria.service';
 export class PedidosService {
 
   constructor(private firestore: Firestore, private auditoria: AuditoriaService) { }
+
+  /** 📦 Guarda la preparación (estado y artículos tildados) de un pedido pendiente */
+  async guardarPreparacion(pedidoId: string, preparacion: PreparacionPedido): Promise<void> {
+    await updateDoc(doc(this.firestore, 'Pedidos Pendientes', pedidoId), {
+      preparacion: {
+        estado: preparacion.estado,
+        tildados: preparacion.tildados || [],
+        actualizado: new Date().toISOString(),
+        usuario: this.auditoria.getUsuarioActual() || null
+      }
+    });
+  }
 
   // =====================================================
   // 📱 EQUIPOS EN PEDIDOS WEB
@@ -261,6 +274,12 @@ export class PedidosService {
       }
 
       const data: any = snap.data();
+
+      // 🛍️ Cobrado en Despacho: no se puede volver a pendientes ni eliminar (se cobraría dos veces / se devolvería stock)
+      if (origen === 'Pedidos Finalizados' && data.cobroDespacho && data.cobroDespacho.anulado !== true) {
+        throw new Error(`Este pedido se cobró en Despacho (ticket ${String(data.cobroDespacho.nroTicket ?? '').padStart(8, '0')}). ` +
+          'Para deshacerlo, anulá ese ticket en Gestiones → Tickets: el pedido vuelve solo a pendientes.');
+      }
 
       // =====================================================
       // DEVOLVER STOCK

@@ -3,6 +3,7 @@ import { FormBuilder, FormGroup } from '@angular/forms';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { ToastService } from 'src/app/shared/services/toast.service';
 import { datosPresupuesto, desgloseDeOrden } from 'src/app/modules/despacho/services/desglose-reparacion';
+import { ajustarDialogosAlTeclado } from 'src/app/shared/utils/dialogo-teclado';
 
 @Component({
   selector: 'app-edicion-orden',
@@ -15,6 +16,8 @@ export class EdicionOrdenComponent {
   estados = ['Pendiente', 'En Preparación', 'Finalizado', 'Entregado']
   constructor(private fb: FormBuilder, private dialogRef: MatDialogRef<EdicionOrdenComponent>,
     @Inject(MAT_DIALOG_DATA) public orden: any, private toastService: ToastService) {
+
+    ajustarDialogosAlTeclado();   // iPad: Guardar / Cancelar siempre a la vista con el teclado abierto
 
     this.formOrdenes = this.fb.group({
       dniCliente: [orden.dniCliente],
@@ -37,6 +40,7 @@ export class EdicionOrdenComponent {
       gremioNombre: [{ value: orden.gremioNombre || '', disabled: !orden.esGremio }],
 
       garantia: [orden.garantia],
+      reingreso: [orden.reingreso === true],
       diasGarantia: [{ value: orden.diasGarantia, disabled: !orden.garantia }],
       estado: [orden.estado],
 

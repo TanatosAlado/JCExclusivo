@@ -1,0 +1,46 @@
+/* 📱 Lo propio del detalle de un equipo (el resto viene de detalle-producto.component.css) */
+
+.detalle-equipo .header-producto h1 .capacidad {
+    font-weight: 400;
+    color: var(--dp-suave);
+    white-space: nowrap;
+}
+
+.sello-condicion {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 3;
+    font-size: .8rem;
+    font-weight: 800;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    padding: 4px 12px;
+    border-radius: 999px;
+    color: #fff;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, .15);
+}
+.sello-condicion.nuevo { background: #1e8e4a; }
+.sello-condicion.usado { background: #d9822b; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; }
+.chip {
+    font-size: .82rem;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid #e3e6eb;
+    background: #f7f9fc;
+    color: #5b6170;
+    white-space: nowrap;
+}
+.chip.grado { background: #eaf2fd; border-color: #c9ddf7; color: #1d5aa6; font-weight: 600; }
+.chip.bateria.bien { background: #e7f5ec; border-color: #bfe3cb; color: #1e5c34; }
+.chip.bateria.media { background: #fff4d6; border-color: #f3dc9c; color: #6b4a00; }
+.chip.bateria.baja { background: #fdecea; border-color: #f5c6c1; color: #8a1c13; }
+
+.obs { white-space: pre-line; }
+
+/* US$ debajo del precio en pesos: no es un precio anterior (sin tachar) */
+.precio-anterior.sin-tachar { text-decoration: none; }
+
+.compra .agregar-carrito { width: 100%; }

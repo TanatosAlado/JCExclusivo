@@ -1,8 +1,109 @@
-<div class="footer-contenedor">
-    <div class="footer">
-        <span> JC Exclusivo Iphone {{this.year}} - Desarrollado por EsteroTech
-            <a href="https://esterotech.com.ar" target="_blank">
-                <img src="../../../assets/icons/logo_EsteroTech.png" alt="Logo" style="width: 100px; height: auto;">
-            </a></span>
+<!-- Gestiones / Despacho: barra finita -->
+<footer *ngIf="compacto; else grande" class="footer-compacto">
+  <span>JC Exclusivo iPhone {{ year }} · Desarrollado por EsteroTech</span>
+  <a href="https://esterotech.com.ar" target="_blank" rel="noopener">
+    <img src="assets/icons/logo_EsteroTech.png" alt="EsteroTech">
+  </a>
+</footer>
+
+<!-- Tienda: footer grande -->
+<ng-template #grande>
+  <footer class="footer-grande">
+
+    <!-- Beneficios -->
+    <div class="beneficios">
+      <div class="beneficio"><i class="fas fa-truck"></i><div><strong>Envíos a domicilio</strong><span>Recibilo en tu casa</span></div></div>
+      <div class="beneficio"><i class="fas fa-store"></i><div><strong>Retiro en el local</strong><span>Sin costo</span></div></div>
+      <div class="beneficio"><i class="fas fa-tags"></i><div><strong>Descuentos exclusivos</strong><span>Promos y puntos para clientes</span></div></div>
+      <div class="beneficio"><i class="fas fa-tools"></i><div><strong>Servicio técnico</strong><span>Repuestos de calidad</span></div></div>
     </div>
-</div>
+
+    <div class="columnas">
+
+      <!-- Nosotros -->
+      <section class="col-nosotros">
+        <img class="logo" src="assets/logo.png" alt="JC Exclusivo iPhone">
+        <h3>Nosotros</h3>
+        <!-- Texto editable en Gestiones → Empresa (si está vacío, uno general) -->
+        <p class="texto-nosotros">{{ nosotros }}</p>
+        <div class="redes">
+          <a *ngIf="whatsapp" [href]="'https://wa.me/' + whatsapp" target="_blank" rel="noopener" aria-label="WhatsApp" title="WhatsApp">
+            <i class="fab fa-whatsapp"></i>
+          </a>
+          <a *ngIf="info?.email" [href]="'mailto:' + info?.email" aria-label="Mail" title="Mail">
+            <i class="fas fa-envelope"></i>
+          </a>
+          <a *ngIf="info?.instagram" [href]="linkRed(info?.instagram, 'instagram')" target="_blank" rel="noopener" aria-label="Instagram" title="Instagram">
+            <i class="fab fa-instagram"></i>
+          </a>
+          <a *ngIf="info?.facebook" [href]="linkRed(info?.facebook, 'facebook')" target="_blank" rel="noopener" aria-label="Facebook" title="Facebook">
+            <i class="fab fa-facebook-f"></i>
+          </a>
+          <a [href]="local.linkMaps" target="_blank" rel="noopener" aria-label="Google Maps" title="Ver en Google Maps">
+            <i class="fas fa-map-marker-alt"></i>
+          </a>
+        </div>
+      </section>
+
+      <!-- Links -->
+      <nav class="col-links" aria-label="Tienda">
+        <h3>Tienda</h3>
+        <a routerLink="/inicio">Inicio</a>
+        <a routerLink="/productos" (click)="irAProductos()">Productos</a>
+        <a *ngIf="cotizaHabilitado" routerLink="/cotiza-tu-usado">Cotizá tu usado</a>
+        <a routerLink="/servicio-tecnico">Servicio técnico</a>
+        <a routerLink="/mi-cuenta">Mi cuenta</a>
+      </nav>
+
+      <!-- Contacto -->
+      <section class="col-contacto">
+        <h3>Contacto</h3>
+        <a *ngIf="whatsapp" class="dato" [href]="'https://wa.me/' + whatsapp" target="_blank" rel="noopener">
+          <i class="fab fa-whatsapp"></i><span>{{ whatsappVisible }}</span>
+        </a>
+        <a *ngIf="info?.email" class="dato" [href]="'mailto:' + info?.email">
+          <i class="fas fa-envelope"></i><span>{{ info?.email }}</span>
+        </a>
+        <a class="dato" [href]="local.linkMaps" target="_blank" rel="noopener">
+          <i class="fas fa-map-marker-alt"></i><span>{{ direccion }}<br><small>{{ ciudad }}</small></span>
+        </a>
+        <div *ngIf="info?.horarios" class="dato">
+          <i class="far fa-clock"></i><span class="horarios">{{ info?.horarios }}</span>
+        </div>
+        <a class="btn-llegar" [href]="linkComoLlegar" target="_blank" rel="noopener">
+          <i class="fas fa-directions"></i> Cómo llegar
+        </a>
+      </section>
+
+      <!-- Mapa -->
+      <section class="col-mapa">
+        <h3>Dónde estamos</h3>
+        <!-- Se busca por nombre + dirección: así el mapa muestra la ficha del local (con su nombre), no solo un pin -->
+        <div class="mapa">
+          <iframe title="Ubicación de JC Exclusivo iPhone"
+            src="https://maps.google.com/maps?q=JC%20Exclusivo%20IPhone%2C%20Av.%20Arist%C3%B3bulo%20del%20Valle%206471%2C%20Santa%20Fe&z=16&hl=es&output=embed"
+            loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+        </div>
+      </section>
+    </div>
+
+    <!-- Medios de pago -->
+    <div class="pagos">
+      <span>Medios de pago</span>
+      <div class="tarjetas">
+        <img *ngFor="let t of tarjetas" [src]="'assets/icons/' + t + '.png'" [alt]="t" loading="lazy">
+        <span class="chip-pago"><i class="fas fa-exchange-alt"></i> Transferencia</span>
+        <span class="chip-pago"><i class="fas fa-money-bill-wave"></i> Efectivo</span>
+      </div>
+    </div>
+
+    <!-- Pie -->
+    <div class="pie">
+      <span>© {{ year }} JC Exclusivo iPhone · Todos los derechos reservados</span>
+      <button type="button" class="arriba" (click)="subir()" aria-label="Volver arriba"><i class="fas fa-arrow-up"></i> Arriba</button>
+      <a class="esterotech" href="https://esterotech.com.ar" target="_blank" rel="noopener">
+        Desarrollado por <strong>EsteroTech</strong> <img src="assets/icons/logo_EsteroTech.png" alt="">
+      </a>
+    </div>
+  </footer>
+</ng-template>

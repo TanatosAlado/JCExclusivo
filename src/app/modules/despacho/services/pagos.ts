@@ -9,7 +9,7 @@
  * Funciones puras (sin Angular) para poder probarlas.
  */
 
-export type MetodoPago = 'efectivo' | 'tarjeta' | 'transferencia' | 'cuentacorriente' | 'creditocasa' | 'canje';
+export type MetodoPago = 'efectivo' | 'tarjeta' | 'transferencia' | 'mercadopago' | 'cuentacorriente' | 'creditocasa' | 'canje' | 'saldofavor';
 export type MetodoNormalizado = MetodoPago | 'otros';
 
 /** Medios con los que entra dinero a la caja */
@@ -37,8 +37,22 @@ export const METODO_CREDITO_CASA: { valor: MetodoPago; nombre: string; icono: st
 export const METODO_CANJE: { valor: MetodoPago; nombre: string; icono: string } =
   { valor: 'canje', nombre: 'Plan canje', icono: '📲' };
 
+/**
+ * 💚 "Seña / nota de crédito": plata a favor del cliente que se usa en la compra (ver saldos-favor.ts).
+ * NO es dinero el día de la venta: la seña entró a la caja cuando se cobró; la nota de crédito nunca entra.
+ */
+export const METODO_SALDO_FAVOR: { valor: MetodoPago; nombre: string; icono: string } =
+  { valor: 'saldofavor', nombre: 'Seña / nota de crédito', icono: '💚' };
+
+/**
+ * 💳 "Mercado Pago": pedidos web pagados online (el dinero entra a la cuenta de Mercado Pago, no a la caja física).
+ * No se elige a mano en una venta del local: lo pone el cobro de un pedido web ya pagado.
+ */
+export const METODO_MERCADO_PAGO: { valor: MetodoPago; nombre: string; icono: string } =
+  { valor: 'mercadopago', nombre: 'Mercado Pago', icono: '💳' };
+
 /** Medios que NO son dinero (no entran a la caja) */
-export const METODOS_SIN_DINERO: MetodoNormalizado[] = ['cuentacorriente', 'creditocasa', 'canje'];
+export const METODOS_SIN_DINERO: MetodoNormalizado[] = ['cuentacorriente', 'creditocasa', 'canje', 'saldofavor'];
 
 /** Un pago guardado en la venta */
 export interface PagoVenta {
@@ -69,7 +83,7 @@ const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 export function nombreMetodo(m: any): string {
   const n = normalizarMetodo(m);
   if (n === 'otros') return m ? String(m) : 'Sin especificar';
-  return [...METODOS_PAGO, METODO_CUENTA_CORRIENTE, METODO_CREDITO_CASA, METODO_CANJE].find(x => x.valor === n)!.nombre;
+  return [...METODOS_PAGO, METODO_MERCADO_PAGO, METODO_CUENTA_CORRIENTE, METODO_CREDITO_CASA, METODO_CANJE, METODO_SALDO_FAVOR].find(x => x.valor === n)!.nombre;
 }
 
 export function normalizarMetodo(m: any): MetodoNormalizado {
@@ -77,6 +91,8 @@ export function normalizarMetodo(m: any): MetodoNormalizado {
   // Exactos: "tarjeta de crédito" es tarjeta, no crédito de la casa
   if (s === 'creditocasa' || s.includes('de la casa')) return 'creditocasa';
   if (s === 'canje' || s.includes('plan canje')) return 'canje';
+  if (s === 'saldofavor' || s.includes('seña') || s.includes('nota de crédito')) return 'saldofavor';
+  if (s === 'mercadopago' || s.includes('mercado pago') || s.includes('mercadopago')) return 'mercadopago';
   if (s.includes('cuenta')) return 'cuentacorriente';
   if (s.includes('efectivo')) return 'efectivo';
   if (s.includes('tarjeta')) return 'tarjeta';
@@ -194,6 +210,13 @@ export function conDetalleTarjeta<T extends { metodo: string }>(pagos: T[], deta
   return pagos.map(p => p.metodo === 'tarjeta' && d ? { ...p, detalle: d } : p);
 }
 
+/** 📝 Nota interna de una venta (no se imprime en el ticket) */
+export const MAX_NOTA_VENTA = 300;
+
+export function limpiarNota(texto: any): string {
+  return String(texto ?? '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX_NOTA_VENTA);
+}
+
 /** Importe pagado en efectivo (el que mueve la caja física) */
 export function efectivoDeVenta(venta: any): number {
   return r2(pagosDeVenta(venta).filter(p => p.metodo === 'efectivo').reduce((a, p) => a + p.monto, 0));
@@ -214,6 +237,16 @@ export function canjeDeVenta(venta: any): number {
   return r2(pagosDeVenta(venta).filter(p => p.metodo === 'canje').reduce((a, p) => a + p.monto, 0));
 }
 
+/** 💚 Parte de la venta pagada con señas / notas de crédito */
+export function saldoFavorDeVenta(venta: any): number {
+  return r2(pagosDeVenta(venta).filter(p => p.metodo === 'saldofavor').reduce((a, p) => a + p.monto, 0));
+}
+
+/** 💚 Ticket de una seña (entra a la caja) o de su devolución (sale): no son ventas */
+export function esMovimientoSena(venta: any): boolean {
+  return venta?.tipoVenta === 'sena' || venta?.tipoVenta === 'devolucionsena';
+}
+
 /** Parte de la venta que quedó a cuenta corriente (deuda del cliente) */
 export function aCuentaDeVenta(venta: any): number {
   return r2(pagosDeVenta(venta).filter(p => p.metodo === 'cuentacorriente').reduce((a, p) => a + p.monto, 0));
@@ -230,6 +263,15 @@ export function esCobroCuota(venta: any): boolean {
 }
 
 /** Cobro de una deuda (cuenta corriente o cuotas): entra a la caja pero no es una venta nueva */
+/**
+ * 🛍️ Cobro en el local de un pedido web: la venta ya se cuenta como "web" (pedido finalizado).
+ * Entra en la caja (es dinero), pero en los reportes de ventas no se suma como venta del local (no duplicar).
+ */
+export function esCobroPedidoWeb(venta: any): boolean {
+  return venta?.tipoVenta === 'pedidoweb';
+}
+
+/** Entra (o sale) de la caja pero no es una venta nueva: cobros de deudas y señas (la venta se cuenta cuando se usa la seña) */
 export function esCobroDeuda(venta: any): boolean {
-  return esCobroCuenta(venta) || esCobroCuota(venta);
+  return esCobroCuenta(venta) || esCobroCuota(venta) || esMovimientoSena(venta);
 }

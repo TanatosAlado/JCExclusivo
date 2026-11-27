@@ -14,6 +14,8 @@ import { permisosDe } from 'src/app/core/secciones';
 import { AvisoMayoristaService } from '../../services/aviso-mayorista.service';
 import { DetalleOrdenComponent } from 'src/app/modules/admin/views/taller/components/detalle-orden/detalle-orden.component';
 import { TasadorService } from 'src/app/modules/admin/services/tasador.service';
+import { TemaService } from '../../services/tema.service';
+import { ReinicioFiltrosService } from '../../services/reinicio-filtros.service';
 import { CotizadorReparacionesService } from 'src/app/modules/admin/services/cotizador-reparaciones.service';
 
 @Component({
@@ -48,7 +50,7 @@ export class NavbarComponent implements OnDestroy {
   clienteActual$: Observable<Cliente | null>;
 
   
-  constructor(private carritoService: CarritoService,  
+  constructor(public tema: TemaService, private reinicioFiltros: ReinicioFiltrosService, private carritoService: CarritoService,  
              private dialog:MatDialog,
               private router: Router,
              private generalService:GeneralService,
@@ -65,6 +67,11 @@ export class NavbarComponent implements OnDestroy {
                 .subscribe(() => this.cerrarPanelesLaterales());
 
               this.clienteActual$ = this.generalService.getCliente();
+  }
+
+  /** Link "Productos": si ya está en /productos, la grilla vuelve a mostrar todo (sin filtros) */
+  irAProductos(): void {
+    if (this.router.url.split('?')[0].startsWith('/productos')) this.reinicioFiltros.reiniciar();
   }
 
   ngOnInit(): void {

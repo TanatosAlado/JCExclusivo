@@ -57,6 +57,10 @@ export class CampanaAvisosComponent implements OnInit, OnDestroy {
     return this.avisos.filter(a => a.tipo === 'pedido').length;
   }
 
+  iconoAviso(a: AvisoAdmin): string {
+    return a.tipo === 'pedido' ? 'fa-shopping-bag' : a.tipo === 'mayorista' ? 'fa-store' : a.tipo === 'stockok' ? 'fa-box-open' : 'fa-bell';
+  }
+
   trackAviso(_: number, a: AvisoAdmin) {
     return a.id;
   }

@@ -28,38 +28,45 @@
                 <!-- Número de Orden -->
                 <ng-container matColumnDef="numeroOrden">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Nº Orden </th>
-                  <td mat-cell *matCellDef="let orden"> {{orden.numeroOrden}} </td>
+                  <td mat-cell data-label="Nº Orden" *matCellDef="let orden">
+                    {{orden.numeroOrden}}
+                    <span *ngIf="orden.reingreso" class="badge-reingreso" title="Vuelve por la misma reparación: tiene prioridad">🔁 REINGRESO</span>
+                  </td>
                 </ng-container>
 
                 <!-- Cliente -->
                 <ng-container matColumnDef="cliente">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Cliente </th>
-                  <td mat-cell *matCellDef="let orden">
+                  <td mat-cell data-label="Cliente" *matCellDef="let orden">
+                    <div class="valor">
                     {{orden.nombreCliente}} {{orden.apellidoCliente}} <br>
                     <small>{{orden.telefonoCliente}}</small>
+                    </div>
                   </td>
                 </ng-container>
 
                 <!-- IMEI -->
                 <ng-container matColumnDef="imei">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> IMEI </th>
-                  <td mat-cell *matCellDef="let orden"> {{orden.imei}} </td>
+                  <td mat-cell data-label="IMEI" *matCellDef="let orden"> {{orden.imei}} </td>
                 </ng-container>
 
                 <!-- Equipo -->
                 <ng-container matColumnDef="equipo">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Equipo </th>
-                  <td mat-cell *matCellDef="let orden"> {{orden.equipo}} </td>
+                  <td mat-cell data-label="Equipo" *matCellDef="let orden"> {{orden.equipo}} </td>
                 </ng-container>
 
                 <!-- Estado -->
                 <ng-container matColumnDef="estado">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Estado </th>
-                  <td mat-cell *matCellDef="let orden">
+                  <td mat-cell data-label="Estado" *matCellDef="let orden">
+                    <div class="valor">
                     {{orden.estado}}
                     <div *ngIf="orden.trabajoTerminado as t" class="trabajo-terminado"
                       [title]="'Terminado el ' + (t.fecha | date:'dd/MM HH:mm') + (t.nota ? ' · ' + t.nota : '')">
                       <i class="fa-solid fa-check"></i> Taller: {{ t.costoTaller | currency:'ARS':'symbol':'1.0-0' }}
+                    </div>
                     </div>
                   </td>
                 </ng-container>
@@ -67,14 +74,15 @@
                 <!-- Fecha Ingreso -->
                 <ng-container matColumnDef="fechaIngreso">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Ingreso </th>
-                  <td mat-cell *matCellDef="let orden"> {{ orden.fechaIngreso?.toDate() | date:'dd/MM/yyyy' }} </td>
+                  <td mat-cell data-label="Ingreso" *matCellDef="let orden"> {{ orden.fechaIngreso?.toDate() | date:'dd/MM/yyyy' }} </td>
                 </ng-container>
 
                 <!-- Acciones -->
                 <!-- Pago (cobros desde despacho) -->
                 <ng-container matColumnDef="pago">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Pago </th>
-                  <td mat-cell *matCellDef="let orden">
+                  <td mat-cell data-label="Pago" *matCellDef="let orden">
+                    <div class="valor">
                     <ng-container *ngIf="orden.presupuesto > 0; else sinPresupuesto0">
                       <span class="badge estado-pago" [ngClass]="clasePago(orden)">{{ etiquetaPago(orden) }}</span>
                       <div class="small">Presup.: {{ orden.presupuesto | currency:'ARS':'symbol':'1.0-0' }}</div>
@@ -82,38 +90,40 @@
                       <div class="small fw-bold" *ngIf="saldo(orden) > 0">Saldo: {{ saldo(orden) | currency:'ARS':'symbol':'1.0-0' }}</div>
                     </ng-container>
                     <ng-template #sinPresupuesto0><span class="small text-muted">Sin presupuesto</span></ng-template>
+                    </div>
                   </td>
                 </ng-container>
 
                 <ng-container matColumnDef="acciones">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Acciones </th>
-                  <td mat-cell *matCellDef="let orden">
-                    <a class="pointer" title="Ver Orden" (click)="verOrden(orden)">
+                  <td mat-cell data-label="Acciones" class="celda-acciones" *matCellDef="let orden">
+                    <div class="acciones-orden">
+                    <a class="accion ver" title="Ver Orden" (click)="verOrden(orden)">
                       <i class="fa-solid fa-eye"></i>
-                    </a>
-                    <a *ngIf="!orden.trabajoTerminado" class="pointer terminar" title="Trabajo terminado (cargar el costo del taller)"
+                    <span class="etq">Ver</span></a>
+                    <a *ngIf="!orden.trabajoTerminado" class="accion terminar" title="Trabajo terminado (cargar el costo del taller)"
                       (click)="terminarTrabajo(orden)">
                       <i class="fa-solid fa-flag-checkered"></i>
-                    </a>
+                    <span class="etq">Terminado</span></a>
                     <a (click)="moverDocumento(orden.id,'Ordenes Pendientes','Ordenes Finalizadas')"
-                      class="pointer" title="Finalizar Orden">
+                      class="accion finalizar" title="Finalizar Orden">
                       <i class="fa-solid fa-circle-check"></i>
-                    </a>
-                    <a class="pointer" title="Editar Orden" (click)="editarOrden(orden)">
+                    <span class="etq">Finalizar</span></a>
+                    <a class="accion editar" title="Editar Orden" (click)="editarOrden(orden)">
                       <i class="fa-solid fa-pen"></i>
-                    </a>
-                    <a class="pointer articulos" title="Artículos de stock usados" (click)="abrirArticulos(orden, 'Ordenes Pendientes')">
+                    <span class="etq">Editar</span></a>
+                    <a class="accion articulos" title="Artículos de stock usados" (click)="abrirArticulos(orden, 'Ordenes Pendientes')">
                       <i class="fa-solid fa-screwdriver-wrench"></i><span *ngIf="cantidadArticulos(orden)" class="contador">{{ cantidadArticulos(orden) }}</span>
-                    </a>
-                    <a (click)="openConfirmDialog(orden.id,'Ordenes Pendientes')" class="pointer"
-                      title="Eliminar Orden">
+                    <span class="etq">Artículos</span></a>
+                    <a (click)="openConfirmDialog(orden.id,'Ordenes Pendientes')" class="accion eliminar" title="Eliminar Orden">
                       <i class="fa-solid fa-trash"></i>
-                    </a>
+                    <span class="etq">Eliminar</span></a>
+                    </div>
                   </td>
                 </ng-container>
 
                 <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
-                <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
+                <tr mat-row *matRowDef="let row; columns: displayedColumns;" [class.fila-reingreso]="row.reingreso"></tr>
               </table>
             </div>
           </div>
@@ -134,28 +144,30 @@
                 <!-- Número de Orden -->
                 <ng-container matColumnDef="numeroOrden">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Nº Orden </th>
-                  <td mat-cell *matCellDef="let orden"> {{orden.numeroOrden}} </td>
+                  <td mat-cell data-label="Nº Orden" *matCellDef="let orden"> {{orden.numeroOrden}} </td>
                 </ng-container>
 
                 <!-- Cliente -->
                 <ng-container matColumnDef="cliente">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Cliente </th>
-                  <td mat-cell *matCellDef="let orden">
+                  <td mat-cell data-label="Cliente" *matCellDef="let orden">
+                    <div class="valor">
                     {{orden.nombreCliente}} {{orden.apellidoCliente}} <br>
                     <small>{{orden.telefonoCliente}}</small>
+                    </div>
                   </td>
                 </ng-container>
 
                 <!-- IMEI -->
                 <ng-container matColumnDef="imei">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> IMEI </th>
-                  <td mat-cell *matCellDef="let orden"> {{orden.imei}} </td>
+                  <td mat-cell data-label="IMEI" *matCellDef="let orden"> {{orden.imei}} </td>
                 </ng-container>
 
                 <!-- Equipo -->
                 <ng-container matColumnDef="equipo">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Equipo </th>
-                  <td mat-cell *matCellDef="let orden"> {{orden.equipo}} </td>
+                  <td mat-cell data-label="Equipo" *matCellDef="let orden"> {{orden.equipo}} </td>
                 </ng-container>
 
                 <!-- Estado -->
@@ -167,25 +179,27 @@
                 <!-- Fecha Ingreso -->
                 <ng-container matColumnDef="fechaIngreso">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Ingreso </th>
-                  <td mat-cell *matCellDef="let orden"> {{ orden.fechaIngreso?.toDate() | date:'dd/MM/yyyy' }} </td>
+                  <td mat-cell data-label="Ingreso" *matCellDef="let orden"> {{ orden.fechaIngreso?.toDate() | date:'dd/MM/yyyy' }} </td>
                 </ng-container>
 
                 <!-- Fecha Entrega -->
                 <ng-container matColumnDef="fechaEntrega">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Entrega </th>
-                  <td mat-cell *matCellDef="let orden"> {{ orden.fechaEntrega?.toDate() | date:'dd/MM/yyyy' }} </td>
+                  <td mat-cell data-label="Entrega" *matCellDef="let orden"> {{ orden.fechaEntrega?.toDate() | date:'dd/MM/yyyy' }} </td>
                 </ng-container>
 
                 <!-- Garantía -->
                 <ng-container matColumnDef="garantia">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Garantía </th>
-                  <td mat-cell *matCellDef="let orden">
+                  <td mat-cell data-label="Garantía" *matCellDef="let orden">
+                    <div class="valor">
                     <span 
                       class="estado-garantia"
                       [ngClass]="obtenerClaseGarantia(orden)">                  
                       <i class="fa-solid fa-circle"></i>
                       {{ obtenerEstadoGarantia(orden) }}
                     </span>
+                    </div>
                   </td>
                 </ng-container>
 
@@ -193,7 +207,8 @@
                 <!-- Pago (cobros desde despacho) -->
                 <ng-container matColumnDef="pago">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Pago </th>
-                  <td mat-cell *matCellDef="let orden">
+                  <td mat-cell data-label="Pago" *matCellDef="let orden">
+                    <div class="valor">
                     <ng-container *ngIf="orden.presupuesto > 0; else sinPresupuesto1">
                       <span class="badge estado-pago" [ngClass]="clasePago(orden)">{{ etiquetaPago(orden) }}</span>
                       <div class="small">Presup.: {{ orden.presupuesto | currency:'ARS':'symbol':'1.0-0' }}</div>
@@ -201,26 +216,28 @@
                       <div class="small fw-bold" *ngIf="saldo(orden) > 0">Saldo: {{ saldo(orden) | currency:'ARS':'symbol':'1.0-0' }}</div>
                     </ng-container>
                     <ng-template #sinPresupuesto1><span class="small text-muted">Sin presupuesto</span></ng-template>
+                    </div>
                   </td>
                 </ng-container>
 
                 <ng-container matColumnDef="acciones">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Acciones </th>
-                  <td mat-cell *matCellDef="let orden">
-                    <a class="pointer" title="Ver Orden" (click)="verOrden(orden)">
+                  <td mat-cell data-label="Acciones" class="celda-acciones" *matCellDef="let orden">
+                    <div class="acciones-orden">
+                    <a class="accion ver" title="Ver Orden" (click)="verOrden(orden)">
                       <i class="fa-solid fa-eye"></i>
-                    </a>
+                    <span class="etq">Ver</span></a>
                     <a (click)="this.moverDocumento(orden.id,'Ordenes Finalizadas','Ordenes Pendientes')"
-                      class="pointer" title="Pasar a Pendiente">
+                      class="accion pendiente" title="Pasar a Pendiente">
                       <i class="fa-solid fa-hourglass-half"></i>
-                    </a>
-                    <a class="pointer articulos" title="Artículos de stock usados" (click)="abrirArticulos(orden, 'Ordenes Finalizadas')">
+                    <span class="etq">Pendiente</span></a>
+                    <a class="accion articulos" title="Artículos de stock usados" (click)="abrirArticulos(orden, 'Ordenes Finalizadas')">
                       <i class="fa-solid fa-screwdriver-wrench"></i><span *ngIf="cantidadArticulos(orden)" class="contador">{{ cantidadArticulos(orden) }}</span>
-                    </a>
-                    <a (click)="openConfirmDialog(orden.id,'Ordenes Finalizadas')" class="pointer"
-                      title="Eliminar Orden">
+                    <span class="etq">Artículos</span></a>
+                    <a (click)="openConfirmDialog(orden.id,'Ordenes Finalizadas')" class="accion eliminar" title="Eliminar Orden">
                       <i class="fa-solid fa-trash"></i>
-                    </a>
+                    <span class="etq">Eliminar</span></a>
+                    </div>
                   </td>
                 </ng-container>
 
@@ -246,38 +263,42 @@
                 <!-- Número de Orden -->
                 <ng-container matColumnDef="numeroOrden">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Nº Orden </th>
-                  <td mat-cell *matCellDef="let orden"> {{orden.numeroOrden}} </td>
+                  <td mat-cell data-label="Nº Orden" *matCellDef="let orden"> {{orden.numeroOrden}} </td>
                 </ng-container>
 
                 <!-- Cliente -->
                 <ng-container matColumnDef="cliente">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Cliente </th>
-                  <td mat-cell *matCellDef="let orden">
+                  <td mat-cell data-label="Cliente" *matCellDef="let orden">
+                    <div class="valor">
                     {{orden.nombreCliente}} {{orden.apellidoCliente}} <br>
                     <small>{{orden.telefonoCliente}}</small>
+                    </div>
                   </td>
                 </ng-container>
 
                 <!-- IMEI -->
                 <ng-container matColumnDef="imei">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> IMEI </th>
-                  <td mat-cell *matCellDef="let orden"> {{orden.imei}} </td>
+                  <td mat-cell data-label="IMEI" *matCellDef="let orden"> {{orden.imei}} </td>
                 </ng-container>
 
                 <!-- Equipo -->
                 <ng-container matColumnDef="equipo">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Equipo </th>
-                  <td mat-cell *matCellDef="let orden"> {{orden.equipo}} </td>
+                  <td mat-cell data-label="Equipo" *matCellDef="let orden"> {{orden.equipo}} </td>
                 </ng-container>
 
                 <!-- Estado -->
                 <ng-container matColumnDef="estado">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Estado </th>
-                  <td mat-cell *matCellDef="let orden">
+                  <td mat-cell data-label="Estado" *matCellDef="let orden">
+                    <div class="valor">
                     {{orden.estado}}
                     <div *ngIf="orden.trabajoTerminado as t" class="trabajo-terminado"
                       [title]="'Terminado el ' + (t.fecha | date:'dd/MM HH:mm') + (t.nota ? ' · ' + t.nota : '')">
                       <i class="fa-solid fa-check"></i> Taller: {{ t.costoTaller | currency:'ARS':'symbol':'1.0-0' }}
+                    </div>
                     </div>
                   </td>
                 </ng-container>
@@ -285,14 +306,15 @@
                 <!-- Fecha Ingreso -->
                 <ng-container matColumnDef="fechaIngreso">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Ingreso </th>
-                  <td mat-cell *matCellDef="let orden"> {{ orden.fechaIngreso?.toDate() | date:'dd/MM/yyyy' }} </td>
+                  <td mat-cell data-label="Ingreso" *matCellDef="let orden"> {{ orden.fechaIngreso?.toDate() | date:'dd/MM/yyyy' }} </td>
                 </ng-container>
 
                 <!-- Acciones -->
                 <!-- Pago (cobros desde despacho) -->
                 <ng-container matColumnDef="pago">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Pago </th>
-                  <td mat-cell *matCellDef="let orden">
+                  <td mat-cell data-label="Pago" *matCellDef="let orden">
+                    <div class="valor">
                     <ng-container *ngIf="orden.presupuesto > 0; else sinPresupuesto2">
                       <span class="badge estado-pago" [ngClass]="clasePago(orden)">{{ etiquetaPago(orden) }}</span>
                       <div class="small">Presup.: {{ orden.presupuesto | currency:'ARS':'symbol':'1.0-0' }}</div>
@@ -300,23 +322,25 @@
                       <div class="small fw-bold" *ngIf="saldo(orden) > 0">Saldo: {{ saldo(orden) | currency:'ARS':'symbol':'1.0-0' }}</div>
                     </ng-container>
                     <ng-template #sinPresupuesto2><span class="small text-muted">Sin presupuesto</span></ng-template>
+                    </div>
                   </td>
                 </ng-container>
 
                 <ng-container matColumnDef="acciones">
                   <th mat-header-cell *matHeaderCellDef class="cabecera"> Acciones </th>
-                  <td mat-cell *matCellDef="let orden">
-                    <a class="pointer" title="Ver Orden" (click)="verOrden(orden)">
+                  <td mat-cell data-label="Acciones" class="celda-acciones" *matCellDef="let orden">
+                    <div class="acciones-orden">
+                    <a class="accion ver" title="Ver Orden" (click)="verOrden(orden)">
                       <i class="fa-solid fa-eye"></i>
-                    </a>
+                    <span class="etq">Ver</span></a>
                     <a (click)="moverDocumento(orden.id,'Ordenes Eliminadas','Ordenes Pendientes')"
-                      class="pointer" title="Pasar a Pendiente">
+                      class="accion pendiente" title="Pasar a Pendiente">
                       <i class="fa-solid fa-hourglass-half"></i>
-                    </a>
-                    <a (click)="openConfirmDialog(orden.id,'Ordenes Eliminadas')" class="pointer"
-                      title="Eliminar Orden">
+                    <span class="etq">Pendiente</span></a>
+                    <a (click)="openConfirmDialog(orden.id,'Ordenes Eliminadas')" class="accion eliminar" title="Eliminar Orden">
                       <i class="fa-solid fa-trash"></i>
-                    </a>
+                    <span class="etq">Eliminar</span></a>
+                    </div>
                   </td>
                 </ng-container>
 

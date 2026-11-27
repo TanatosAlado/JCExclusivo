@@ -26,6 +26,35 @@
 
 
     <!-- ========================= -->
+    <!-- 📱 ¿QUÉ IPHONE TENÉS? (minoristas) -->
+    <!-- ========================= -->
+
+    <div class="row justify-content-center mb-4" *ngIf="!esMayorista && modelosDisponibles.length">
+        <div class="col-lg-7 col-md-9">
+            <div class="mi-iphone" [class.activo]="modeloIphone">
+                <div class="mi-iphone-fila">
+                    <span class="mi-iphone-icono">📱</span>
+                    <label for="miIphone" class="mi-iphone-label">¿Qué iPhone tenés?</label>
+                    <select id="miIphone" class="form-select mi-iphone-select" [(ngModel)]="modeloIphone" (change)="elegirModeloIphone()">
+                        <option value="">Elegí tu modelo…</option>
+                        <option *ngFor="let m of modelosDisponibles" [value]="m.clave">{{ m.nombre }} ({{ m.cantidad }})</option>
+                    </select>
+                </div>
+                <div class="mi-iphone-activo" *ngIf="modeloIphone">
+                    <span class="chip-modelo">
+                        Mostrando productos para <strong>{{ nombreModeloIphone }}</strong>
+                        <button type="button" (click)="quitarModeloIphone()" aria-label="Quitar el filtro de modelo" title="Ver todo">✕</button>
+                    </span>
+                    <label class="universales">
+                        <input type="checkbox" [(ngModel)]="incluirUniversales" (change)="filtrarProductos()">
+                        Incluir universales <small>(cables, cargadores, auriculares…)</small>
+                    </label>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================= -->
     <!-- CONTENIDO -->
     <!-- ========================= -->
 
@@ -56,170 +85,71 @@
 
             <div class="col-lg-3 col-xl-2 mb-4 col-filtros" id="panel-filtros" [class.abierto]="mostrarFiltros">
 
-                <div class="card shadow-sm border-0 filtros-card">
+                <div class="filtros-card">
 
-                    <div class="card-body">
-
-                        <h5 class="mb-4">
-                            ⚙️ Filtros
-                        </h5>
-
-                        <!-- Rubro -->
-
-                        <div class="mb-3">
-
-                            <label class="form-label">
-                                Rubro
-                            </label>
-
-                            <select
-                                class="form-select"
-                                [(ngModel)]="filtroRubro"
-                                (change)="filtrarProductos()">
-
-                                <option value="">
-                                    Todos los rubros
-                                </option>
-
-                                <option
-                                    *ngFor="let rubro of rubros"
-                                    [value]="rubro">
-
-                                    {{ rubro }}
-
-                                </option>
-
-                            </select>
-
-                        </div>
-
-                        <!-- Subrubro -->
-
-                        <div class="mb-3">
-
-                            <label class="form-label">
-                                Subrubro
-                            </label>
-
-                            <select
-                                class="form-select"
-                                [(ngModel)]="filtroSubrubro"
-                                (change)="filtrarProductos()"
-                                [disabled]="!filtroRubro">
-
-                                <option value="">
-                                    Todos los subrubros
-                                </option>
-
-                                <option
-                                    *ngFor="let sub of subrubros"
-                                    [value]="sub">
-
-                                    {{ sub }}
-
-                                </option>
-
-                            </select>
-
-                        </div>
-
-                        <!-- Marca -->
-
-                        <div class="mb-3">
-
-                            <label class="form-label">
-                                Marca
-                            </label>
-
-                            <select
-                                class="form-select"
-                                [(ngModel)]="filtroMarca"
-                                (change)="filtrarProductos()">
-
-                                <option value="">
-                                    Todas las marcas
-                                </option>
-
-                                <option
-                                    *ngFor="let marca of marcas"
-                                    [value]="marca">
-
-                                    {{ marca }}
-
-                                </option>
-
-                            </select>
-
-                        </div>
-
-                        <!-- Precio mínimo -->
-
-                        <div class="mb-3">
-
-                            <label class="form-label">
-                                Precio mínimo
-                            </label>
-
-                            <input
-                                type="number"
-                                class="form-control"
-                                placeholder="$ Min"
-                                [(ngModel)]="precioMin"
-                                (input)="filtrarProductos()" />
-
-                        </div>
-
-                        <!-- Precio máximo -->
-
-                        <div class="mb-4">
-
-                            <label class="form-label">
-                                Precio máximo
-                            </label>
-
-                            <input
-                                type="number"
-                                class="form-control"
-                                placeholder="$ Máx"
-                                [(ngModel)]="precioMax"
-                                (input)="filtrarProductos()" />
-
-                        </div>
-
-                        <!-- Destacados -->
-
-                        <div class="form-check">
-
-                            <input
-                                class="form-check-input"
-                                type="checkbox"
-                                [(ngModel)]="soloDestacados"
-                                (change)="filtrarProductos()">
-
-                            <label class="form-check-label">
-
-                                ★ Solo destacados
-
-                            </label>
-
-                        </div>
-
-                        <!-- 📱 Celular: cerrar y ver los resultados -->
-                        <div class="acciones-filtros-movil d-lg-none">
-                            <button type="button" class="btn btn-outline-secondary" (click)="limpiarFiltros()" [disabled]="!filtrosActivos">
-                                Limpiar
-                            </button>
-                            <button type="button" class="btn btn-dark" (click)="mostrarFiltros = false">
-                                Ver {{ productosFiltrados.length }} productos
-                            </button>
-                        </div>
-
+                    <div class="filtros-cabecera">
+                        <h5><i class="bi bi-sliders"></i> Filtros</h5>
+                        <button type="button" class="btn-limpiar" *ngIf="filtrosActivos" (click)="limpiarFiltros()">
+                            Limpiar ({{ filtrosActivos }})
+                        </button>
                     </div>
 
+                    <!-- Rubro: lista de opciones (más rápido que un desplegable) -->
+                    <div class="grupo-filtro">
+                        <span class="titulo-filtro">Rubro</span>
+                        <div class="lista-rubros">
+                            <button type="button" class="opcion-rubro" [class.activa]="!filtroRubro"
+                                (click)="elegirRubro('')">Todos</button>
+                            <button type="button" class="opcion-rubro" *ngFor="let rubro of rubros"
+                                [class.activa]="filtroRubro === rubro" (click)="elegirRubro(rubro)">{{ rubro }}</button>
+                        </div>
+                    </div>
+
+                    <!-- Subrubro: solo cuando hay un rubro elegido -->
+                    <div class="grupo-filtro" *ngIf="filtroRubro && subrubros.length > 1">
+                        <span class="titulo-filtro">Subrubro</span>
+                        <div class="chips">
+                            <button type="button" class="chip" [class.activa]="!filtroSubrubro"
+                                (click)="filtroSubrubro = ''; filtrarProductos()">Todos</button>
+                            <ng-container *ngFor="let sub of subrubros">
+                                <button type="button" class="chip" *ngIf="sub" [class.activa]="filtroSubrubro === sub"
+                                    (click)="filtroSubrubro = sub; filtrarProductos()">{{ sub }}</button>
+                            </ng-container>
+                        </div>
+                    </div>
+
+                    <!-- Marca -->
+                    <div class="grupo-filtro">
+                        <label class="titulo-filtro" for="filtroMarca">Marca</label>
+                        <select id="filtroMarca" class="form-select" [(ngModel)]="filtroMarca" (change)="filtrarProductos()">
+                            <option value="">Todas las marcas</option>
+                            <ng-container *ngFor="let marca of marcas">
+                                <option *ngIf="marca" [value]="marca">{{ marca }}</option>
+                            </ng-container>
+                        </select>
+                    </div>
+
+                    <!-- Destacados -->
+                    <div class="grupo-filtro ultimo">
+                        <div class="form-check form-switch interruptor">
+                            <input class="form-check-input" type="checkbox" role="switch" id="soloDestacados"
+                                [(ngModel)]="soloDestacados" (change)="filtrarProductos()">
+                            <label class="form-check-label" for="soloDestacados">★ Solo destacados</label>
+                        </div>
+                    </div>
+
+                    <!-- 📱 Celular: cerrar y ver los resultados -->
+                    <div class="acciones-filtros-movil d-lg-none">
+                        <button type="button" class="btn btn-outline-secondary" (click)="limpiarFiltros()" [disabled]="!filtrosActivos">
+                            Limpiar
+                        </button>
+                        <button type="button" class="btn btn-dark" (click)="mostrarFiltros = false">
+                            Ver {{ productosFiltrados.length }} productos
+                        </button>
+                    </div>
                 </div>
 
             </div>
-
 
             <!-- ========================================= -->
             <!-- PRODUCTOS -->
@@ -272,6 +202,15 @@
 
                 </div>
 
+                <!-- Sin resultados con el modelo elegido -->
+                <div class="sin-resultados-modelo" *ngIf="modeloIphone && !productosFiltrados.length">
+                    No encontramos productos para <strong>{{ nombreModeloIphone }}</strong> con estos filtros.
+                    <button type="button" class="btn btn-link p-0 align-baseline" *ngIf="!incluirUniversales"
+                        (click)="incluirUniversales = true; filtrarProductos()">Ver universales</button>
+                    <span *ngIf="!incluirUniversales"> · </span>
+                    <button type="button" class="btn btn-link p-0 align-baseline" (click)="quitarModeloIphone()">Ver todo</button>
+                </div>
+
             </div>
 
         </div>
@@ -288,11 +227,12 @@
 
         <ul class="pagination justify-content-center">
 
-            <li class="page-item"
+            <!-- En el celular no se muestran « » (la primera y la última página ya están en los números) -->
+            <li class="page-item d-none d-sm-block"
                 [class.disabled]="paginaActual === 1"
                 (click)="cambiarPagina(1)">
 
-                <a class="page-link">&laquo;</a>
+                <a class="page-link" aria-label="Primera página">&laquo;</a>
 
             </li>
 
@@ -300,8 +240,8 @@
                 [class.disabled]="paginaActual === 1"
                 (click)="cambiarPagina(paginaActual - 1)">
 
-                <a class="page-link">
-                    Anterior
+                <a class="page-link" aria-label="Página anterior">
+                    <span class="d-none d-sm-inline">Anterior</span><span class="d-sm-none">‹</span>
                 </a>
 
             </li>
@@ -326,17 +266,17 @@
                 [class.disabled]="paginaActual === totalPaginas"
                 (click)="cambiarPagina(paginaActual + 1)">
 
-                <a class="page-link">
-                    Siguiente
+                <a class="page-link" aria-label="Página siguiente">
+                    <span class="d-none d-sm-inline">Siguiente</span><span class="d-sm-none">›</span>
                 </a>
 
             </li>
 
-            <li class="page-item"
+            <li class="page-item d-none d-sm-block"
                 [class.disabled]="paginaActual === totalPaginas"
                 (click)="cambiarPagina(totalPaginas)">
 
-                <a class="page-link">
+                <a class="page-link" aria-label="Última página">
                     &raquo;
                 </a>
 

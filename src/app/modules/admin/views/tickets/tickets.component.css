@@ -131,3 +131,6 @@
 .dev-tabla tr.elegido td { background: #eef5ff; }
 .cant-dev { width: 72px; }
 .dev-reparto { padding: 8px 10px; border-radius: 8px; background: #f6f8fb; }
+
+/* 📝 Nota interna de la venta */
+.nota-ticket { max-width: 260px; white-space: pre-line; font-style: italic; }

@@ -15,7 +15,7 @@ import {
 import { AuditoriaService, UsuarioRegistro } from 'src/app/shared/services/auditoria.service';
 import { CajeroVenta, nombreCajero } from 'src/app/modules/admin/services/cajeros.service';
 import { PagoVenta, metodoResumen, aCuentaDeVenta, esCobroCuenta, limpiarDetalle } from './pagos';
-import { Aplicacion, CargoPendiente, imputarFIFO, redondear } from './cuenta-corriente';
+import { Aplicacion, CargoPendiente, imputarFIFO, redondear, repartirPago, consumoDeSaldoAFavor } from './cuenta-corriente';
 
 /** Cuenta corriente de un cliente (CuentasCorrientes/{clienteId}) */
 export interface CuentaCorriente {
@@ -23,7 +23,7 @@ export interface CuentaCorriente {
   clienteId: string;
   nombre: string;
   dni: any;
-  saldo: number;           // lo que debe hoy
+  saldo: number;           // lo que debe hoy (negativo = saldo a favor del cliente)
   totalCompras: number;    // histórico de compras a cuenta (sin anuladas)
   totalPagos: number;      // histórico de pagos (sin anulados)
   ultimaCompra?: string | null;
@@ -58,6 +58,7 @@ export interface MovimientoCuenta {
   // Cargo (compra a cuenta)
   pendiente?: number;
   saldada?: boolean;
+  cubiertoConSaldo?: number;   // parte de la compra que pagó el saldo a favor que tenía el cliente
   detalle?: string;
   cobros?: CobroDeCargo[];
   // Pago (importe = deuda que canceló; cobrado = lo que pagó; descuento = importe - cobrado)
@@ -65,6 +66,8 @@ export interface MovimientoCuenta {
   aplicaciones?: Aplicacion[];
   cobrado?: number;
   descuento?: number;
+  aFavor?: number;             // lo que sobró del pago y quedó a favor del cliente
+  origen?: 'cobro' | 'canje';  // 'canje': diferencia de un plan canje dejada a cuenta (no es dinero)
 }
 
 export class CuentaCorrienteError extends Error {
@@ -191,6 +194,9 @@ export class CuentaCorrienteService {
     const actual: any = cuentaSnap.exists() ? cuentaSnap.data() : null;
     const saldoAnterior = redondear(Number(actual?.saldo));
     const saldoPosterior = redondear(saldoAnterior + importe);
+    // 💚 Si tenía saldo a favor, la compra lo usa primero: queda pendiente solo el resto
+    const cubiertoConSaldo = consumoDeSaldoAFavor(saldoAnterior, importe);
+    const pendiente = redondear(importe - cubiertoConSaldo);
 
     tx.set(this.refCuenta(datos.cliente.id), {
       clienteId: datos.cliente.id,
@@ -209,8 +215,9 @@ export class CuentaCorrienteService {
       tipo: 'cargo',
       fecha: datos.fecha,
       importe,
-      pendiente: importe,
-      saldada: false,
+      pendiente,
+      saldada: pendiente <= 0,
+      cubiertoConSaldo,
       ventaId: datos.ventaId,
       nroTicket: datos.nroTicket,
       detalle: datos.detalle,
@@ -355,24 +362,15 @@ export class CuentaCorrienteService {
       }
       const cuenta: any = cuentaSnap.exists() ? cuentaSnap.data() : null;
       const saldoActual = redondear(Number(cuenta?.saldo));
-      if (!cuenta || saldoActual <= 0) {
-        throw new CuentaCorrienteError(`${cliente.nombre} no tiene deuda en su cuenta corriente.`);
-      }
-      if (importe > saldoActual + 0.009) {
-        throw new CuentaCorrienteError(`El monto supera la deuda del cliente (${this.moneda(saldoActual)}).`);
-      }
 
       // ---------- Imputación (compras más viejas primero, con los datos actuales) ----------
-      const vigentes: CargoPendiente[] = cargos
-        .filter(c => c.data.tipo === 'cargo' && !c.data.anulado)
-        .map(c => ({ id: c.data.id, fecha: c.data.fecha, pendiente: Number(c.data.pendiente) || 0, nroTicket: c.data.nroTicket ?? null }));
-      const imputacion = imputarFIFO(vigentes, importe);
-      if (imputacion.sobrante > 0.009) {
-        // Cambió algo mientras tanto (otra compra u otro cobro): que vuelva a intentar
-        throw new CuentaCorrienteError('La cuenta del cliente cambió mientras se cobraba. Volvé a abrir el cobro e intentá de nuevo.');
+      // 💚 Lo que supere la deuda queda a favor del cliente (saldo negativo)
+      const reparto = this.imputar(cargos, saldoActual, importe);
+      aplicaciones = reparto.aplicaciones;
+      saldoRestante = reparto.saldoPosterior;
+      if (reparto.aFavor > 0 && descuento > 0) {
+        throw new CuentaCorrienteError('El descuento en efectivo es solo para cancelar deuda: si paga de más (queda a favor), sacá el descuento.');
       }
-      aplicaciones = imputacion.aplicaciones;
-      saldoRestante = redondear(saldoActual - importe);
 
       // ---------- Escrituras ----------
       const ultimo = contadorSnap.exists() ? (Number((contadorSnap.data() as any).valor) || 0) : 0;
@@ -382,20 +380,13 @@ export class CuentaCorrienteService {
         descuento,
         saldoAnterior: saldoActual,
         saldoPosterior: saldoRestante,
+        aFavor: reparto.aFavor,
         aplicaciones: aplicaciones.map(a => ({ nroTicket: a.nroTicket, fecha: a.fecha, importe: a.importe, pendienteNuevo: a.pendienteNuevo }))
       };
       tx.set(contadorRef, { valor: venta.nroTicket }, { merge: true });
       tx.set(ventaRef, venta);
 
-      for (const a of aplicaciones) {
-        const c = cargos.find(x => x.data.id === a.cargoId)!;
-        const cobro: CobroDeCargo = { ventaId: ventaRef.id, nroTicket: venta.nroTicket, fecha: venta.fecha, importe: a.importe, anulado: false };
-        tx.update(c.ref, {
-          pendiente: a.pendienteNuevo,
-          saldada: a.pendienteNuevo <= 0,
-          cobros: [...(c.data.cobros || []), cobro]
-        });
-      }
+      this.escribirAplicaciones(tx, cargos, aplicaciones, { ventaId: ventaRef.id, nroTicket: venta.nroTicket, fecha: venta.fecha });
 
       const pago: Omit<MovimientoCuenta, 'id'> = {
         tipo: 'pago',
@@ -413,16 +404,24 @@ export class CuentaCorrienteService {
         cajero,
         saldoAnterior: saldoActual,
         saldoPosterior: saldoRestante,
+        aFavor: reparto.aFavor,
+        origen: 'cobro',
         anulado: false
       };
       tx.set(pagoRef, pago);
 
-      tx.update(cuentaRef, {
+      tx.set(cuentaRef, {
+        clienteId: cliente.id,
+        nombre: cuenta?.nombre || cliente.nombre || 'Cliente',
+        dni: cuenta?.dni ?? cliente.dni ?? null,
         saldo: saldoRestante,
-        totalPagos: redondear(Number(cuenta.totalPagos) + importe),   // deuda cancelada (incluye descuentos)
+        totalCompras: redondear(Number(cuenta?.totalCompras)),
+        totalPagos: redondear(Number(cuenta?.totalPagos) + importe),   // deuda cancelada (incluye descuentos) + lo que quedó a favor
+        ultimaCompra: cuenta?.ultimaCompra || null,
         ultimoPago: venta.fecha,
-        actualizada: serverTimestamp()
-      });
+        actualizada: serverTimestamp(),
+        ...(cuenta ? {} : { creada: serverTimestamp() })
+      }, { merge: true });
 
       tx.update(cajaRef, { cantidadVentas: (Number(datosCaja.cantidadVentas) || 0) + 1 });
 
@@ -435,13 +434,113 @@ export class CuentaCorrienteService {
     return { venta: { ...venta, id: ventaRef.id }, saldoRestante, aplicaciones };
   }
 
+  /** Imputa `importe` a las compras pendientes (leídas en la transacción). Lo que supera la deuda queda a favor. */
+  private imputar(cargos: { ref: any; data: any }[], saldoActual: number, importe: number) {
+    const { aplicable, aFavor, saldoPosterior } = repartirPago(saldoActual, importe);
+    const vigentes: CargoPendiente[] = cargos
+      .filter(c => c.data.tipo === 'cargo' && !c.data.anulado)
+      .map(c => ({ id: c.data.id, fecha: c.data.fecha, pendiente: Number(c.data.pendiente) || 0, nroTicket: c.data.nroTicket ?? null }));
+    const imputacion = imputarFIFO(vigentes, aplicable);
+    if (imputacion.sobrante > 0.009) {
+      // Cambió algo mientras tanto (otra compra u otro cobro): que vuelva a intentar
+      throw new CuentaCorrienteError('La cuenta del cliente cambió mientras se cobraba. Volvé a abrir el cobro e intentá de nuevo.');
+    }
+    return { aplicaciones: imputacion.aplicaciones, aFavor, saldoPosterior };
+  }
+
+  private escribirAplicaciones(tx: Transaction, cargos: { ref: any; data: any }[], aplicaciones: Aplicacion[],
+    t: { ventaId: string; nroTicket: number | null; fecha: string }) {
+    for (const a of aplicaciones) {
+      const c = cargos.find(x => x.data.id === a.cargoId)!;
+      const cobro: CobroDeCargo = { ventaId: t.ventaId, nroTicket: t.nroTicket, fecha: t.fecha, importe: a.importe, anulado: false };
+      tx.update(c.ref, {
+        pendiente: a.pendienteNuevo,
+        saldada: a.pendienteNuevo <= 0,
+        cobros: [...(c.data.cobros || []), cobro]
+      });
+    }
+  }
+
+  // =====================================================
+  // 📲 ABONO SIN DINERO: diferencia de un plan canje dejada a cuenta (dentro de la transacción de la venta)
+  // =====================================================
+
+  /** Fase de LECTURAS: la cuenta y sus compras pendientes (consultadas antes con comprasPendientes) */
+  async leerParaAbono(tx: Transaction, clienteId: string, pendientes: MovimientoCuenta[]) {
+    const cuentaSnap = await tx.get(this.refCuenta(clienteId));
+    const cargos: { ref: any; data: any }[] = [];
+    for (const p of pendientes) {
+      const ref = this.refMovimiento(clienteId, p.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) cargos.push({ ref, data: { id: snap.id, ...snap.data() } });
+    }
+    return { cuentaSnap, cargos };
+  }
+
+  /**
+   * Fase de ESCRITURAS: abona `importe` a la cuenta (primero cancela deuda, el resto queda a favor).
+   * El movimiento es un 'pago' con id = id de la venta, así anular el ticket lo revierte.
+   */
+  escribirAbono(
+    tx: Transaction,
+    lectura: { cuentaSnap: DocumentSnapshot<any>; cargos: { ref: any; data: any }[] },
+    datos: {
+      cliente: { id: string; nombre: string; dni: any };
+      ventaId: string; nroTicket: number | null; fecha: string; importe: number; detalle: string;
+      sucursalId: string | null; cajaId: string | null; usuario: UsuarioRegistro | null; cajero: CajeroVenta | null;
+    }
+  ): { saldoAnterior: number; saldoPosterior: number; aFavor: number } {
+    const importe = redondear(datos.importe);
+    if (!(importe > 0)) throw new CuentaCorrienteError('El importe a dejar en la cuenta tiene que ser mayor a 0.');
+    const cuenta: any = lectura.cuentaSnap.exists() ? lectura.cuentaSnap.data() : null;
+    const saldoAnterior = redondear(Number(cuenta?.saldo));
+    const reparto = this.imputar(lectura.cargos, saldoAnterior, importe);
+    this.escribirAplicaciones(tx, lectura.cargos, reparto.aplicaciones, datos);
+
+    const pago: Omit<MovimientoCuenta, 'id'> = {
+      tipo: 'pago',
+      fecha: datos.fecha,
+      importe,
+      ventaId: datos.ventaId,
+      nroTicket: datos.nroTicket,
+      pagos: [{ metodo: 'canje', monto: importe, porcentajeDescuento: 0, descuento: 0, detalle: datos.detalle }],
+      aplicaciones: reparto.aplicaciones,
+      cobrado: 0,
+      descuento: 0,
+      sucursalId: datos.sucursalId,
+      cajaId: datos.cajaId,
+      usuario: datos.usuario,
+      cajero: datos.cajero,
+      saldoAnterior,
+      saldoPosterior: reparto.saldoPosterior,
+      aFavor: reparto.aFavor,
+      origen: 'canje',
+      anulado: false
+    };
+    tx.set(this.refMovimiento(datos.cliente.id, datos.ventaId), pago);
+    tx.set(this.refCuenta(datos.cliente.id), {
+      clienteId: datos.cliente.id,
+      nombre: cuenta?.nombre || datos.cliente.nombre || 'Cliente',
+      dni: cuenta?.dni ?? datos.cliente.dni ?? null,
+      saldo: reparto.saldoPosterior,
+      totalCompras: redondear(Number(cuenta?.totalCompras)),
+      totalPagos: redondear(Number(cuenta?.totalPagos) + importe),
+      ultimaCompra: cuenta?.ultimaCompra || null,
+      ultimoPago: datos.fecha,
+      actualizada: serverTimestamp(),
+      ...(cuenta ? {} : { creada: serverTimestamp() })
+    }, { merge: true });
+    return { saldoAnterior, saldoPosterior: reparto.saldoPosterior, aFavor: reparto.aFavor };
+  }
+
   // =====================================================
   // ANULACIÓN DE TICKETS (la llama TicketsService.anular dentro de su transacción)
   // =====================================================
 
   /** ¿El ticket toca la cuenta corriente? (compra a cuenta o cobro de deuda) */
   static afectaCuenta(venta: any): boolean {
-    return !!venta?.cliente?.id && (esCobroCuenta(venta) || aCuentaDeVenta(venta) > 0);
+    return !!venta?.cliente?.id && (esCobroCuenta(venta) || aCuentaDeVenta(venta) > 0
+      || venta?.canje?.diferencia?.medio === 'cuentacorriente');
   }
 
   /** Fase de LECTURAS. Valida que se pueda anular; devuelve null si el ticket no toca la cuenta. */
@@ -464,15 +563,25 @@ export class CuentaCorrienteService {
     if (mov.tipo === 'cargo') {
       const importe = redondear(Number(mov.importe));
       const pendiente = redondear(Number(mov.pendiente));
-      if (pendiente < importe - 0.009) {
+      const cubierto = redondear(Number(mov.cubiertoConSaldo) || 0);   // lo pagó el saldo a favor: se le devuelve
+      if (pendiente < importe - cubierto - 0.009) {
         const tickets = (mov.cobros || [])
           .filter((c: CobroDeCargo) => !c.anulado)
           .map((c: CobroDeCargo) => '#' + String(c.nroTicket ?? '').padStart(8, '0'));
         throw new CuentaCorrienteError(
-          `Esta compra a cuenta ya tiene pagos imputados (${this.moneda(importe - pendiente)}). ` +
+          `Esta compra a cuenta ya tiene pagos imputados (${this.moneda(importe - cubierto - pendiente)}). ` +
           `Para anularla, primero anulá ${tickets.length > 1 ? 'los cobros' : 'el cobro'} ${tickets.join(', ')}.`);
       }
       return { ...base, tipo: 'cargo', importe, cargos: [] };
+    }
+
+    // Pago: si dejó saldo a favor y ese saldo ya se usó en compras posteriores, primero hay que anular esas compras
+    const aFavor = redondear(Number(mov.aFavor) || 0);
+    const disponible = redondear(Math.max(0, -Number(cuenta.saldo)));
+    if (aFavor > 0 && disponible < aFavor - 0.009) {
+      throw new CuentaCorrienteError(
+        `Este pago dejó ${this.moneda(aFavor)} a favor del cliente y ya se usaron ${this.moneda(aFavor - disponible)} en compras posteriores. ` +
+        'Para anularlo, primero anulá esas compras a cuenta.');
     }
 
     // Pago: hay que volver a dejar pendientes las compras que pagó
@@ -493,7 +602,7 @@ export class CuentaCorrienteService {
     if (l.tipo === 'cargo') {
       tx.update(l.movRef, { ...marca, pendiente: 0, saldada: true });
       tx.update(l.cuentaRef, {
-        saldo: redondear(Math.max(0, saldo - l.importe)),
+        saldo: redondear(saldo - l.importe),   // 💚 si había usado saldo a favor, vuelve a quedar a favor
         totalCompras: redondear(Math.max(0, Number(l.cuenta.totalCompras) - l.importe)),
         actualizada: serverTimestamp()
       });

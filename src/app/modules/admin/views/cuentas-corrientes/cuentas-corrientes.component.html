@@ -75,7 +75,7 @@
               </td>
               <td class="text-end">
                 <strong [class.text-danger]="c.saldo > 0.004" [class.text-success]="c.saldo <= 0.004">
-                  {{ c.saldo | currency }}
+                  {{ textoSaldo(c.saldo) }}
                 </strong>
               </td>
               <td class="text-end d-none d-md-table-cell">{{ c.totalCompras | currency }}</td>
@@ -116,8 +116,8 @@
     <mat-card-content>
       <div class="indicadores">
         <div class="indicador destacado">
-          <span class="etiqueta">Debe hoy</span>
-          <strong [class.text-success]="cuenta.saldo <= 0.004">{{ cuenta.saldo | currency }}</strong>
+          <span class="etiqueta">{{ cuenta.saldo < -0.004 ? 'Saldo a favor' : 'Debe hoy' }}</span>
+          <strong [class.text-success]="cuenta.saldo <= 0.004">{{ (cuenta.saldo < 0 ? -cuenta.saldo : cuenta.saldo) | currency }}</strong>
         </div>
         <div class="indicador">
           <span class="etiqueta">Comprado a cuenta</span>
@@ -204,7 +204,10 @@
               <div class="importe" [class.debe]="m.tipo === 'cargo'" [class.haber]="m.tipo === 'pago'">
                 {{ m.tipo === 'cargo' ? '+' : '−' }} {{ m.importe | currency }}
               </div>
-              <div class="small text-muted" *ngIf="!m.anulado && saldoDespues[m.id] !== undefined">saldo {{ saldoDespues[m.id] | currency }}</div>
+              <div class="small text-muted" *ngIf="!m.anulado && saldoDespues[m.id] !== undefined">{{ textoSaldo(saldoDespues[m.id]) }}</div>
+              <div class="small text-success" *ngIf="!m.anulado && (m.aFavor || 0) > 0.004">💚 {{ m.aFavor | currency }} a favor</div>
+              <div class="small text-success" *ngIf="!m.anulado && (m.cubiertoConSaldo || 0) > 0.004">usó {{ m.cubiertoConSaldo | currency }} de saldo a favor</div>
+              <div class="small text-muted" *ngIf="m.origen === 'canje'">📲 diferencia de plan canje</div>
             </div>
           </div>
         </div>

@@ -1,27 +1,18 @@
-import { Component, HostListener, Input, OnDestroy, OnInit } from '@angular/core';
-import { MatDialog } from '@angular/material/dialog';
+import { Component, Input, OnDestroy, OnInit } from '@angular/core';
 import { Subscription } from 'rxjs';
-import { LoginComponent } from 'src/app/modules/auth/views/login/login.component';
-import { Cliente } from 'src/app/modules/auth/models/cliente.model';
-import { GeneralService } from 'src/app/shared/services/general.service';
-import { ToastService } from 'src/app/shared/services/toast.service';
 import { InfoEmpresaService } from 'src/app/shared/services/info-empresa.service';
-import { precioEquipoEnPesos, precioListaEquipo, PREFIJO_UID_EQUIPO, cotizacionEquipos, esNuevo } from 'src/app/shared/utils/equipos-tienda';
+import { precioEquipoEnPesos, precioListaEquipo, cotizacionEquipos, esNuevo, PRECIO_EQUIPOS_EN_DOLARES } from 'src/app/shared/utils/equipos-tienda';
 import { fotosDe } from 'src/app/modules/admin/services/equipos.service';
-import { AnalyticsService } from 'src/app/shared/services/analytics.service';
-import { itemAnalytics } from 'src/app/shared/utils/analytics-tienda';
+import { DetalleModalService } from '../../services/detalle-modal.service';
+import { CarritoEquipoService } from '../../services/carrito-equipo.service';
 
-/**
- * Cómo se muestra el precio de los equipos en la tienda.
- *  true  → el precio principal es en DÓLARES (US$), sin el equivalente en pesos.
- *  false → el precio principal es en pesos y debajo el valor en US$.
- * (Los equipos cargados en pesos se muestran siempre en pesos.)
- */
-export const PRECIO_EQUIPOS_EN_DOLARES = true;
+/** Cómo se muestra el precio de los equipos: ver PRECIO_EQUIPOS_EN_DOLARES en shared/utils/equipos-tienda */
+export { PRECIO_EQUIPOS_EN_DOLARES };
 
 /**
  * Tarjeta de un EQUIPO en la tienda (unidad única).
  * Muestra sus datos (color, capacidad, grado, batería, observaciones) y el precio según el cliente.
+ * Tocando la foto o el nombre se abre el detalle (fotos grandes, carrito y compartir), como los productos.
  */
 @Component({
   selector: 'app-item-equipo',
@@ -39,11 +30,9 @@ export class ItemEquipoComponent implements OnInit, OnDestroy {
   private subs: Subscription[] = [];
 
   constructor(
-    private analytics: AnalyticsService,
-    private generalService: GeneralService,
-    private toastService: ToastService,
-    private dialog: MatDialog,
-    private infoEmpresaService: InfoEmpresaService
+    private infoEmpresaService: InfoEmpresaService,
+    private detalleModal: DetalleModalService,
+    private carritoEquipo: CarritoEquipoService
   ) { }
 
   ngOnInit(): void {
@@ -51,7 +40,6 @@ export class ItemEquipoComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    if (this.mostrarGaleria) document.body.style.removeProperty('overflow');
     this.subs.forEach(s => s.unsubscribe());
   }
 
@@ -64,12 +52,7 @@ export class ItemEquipoComponent implements OnInit, OnDestroy {
   }
 
   get enCarrito(): boolean {
-    const cliente = this.generalService.getClienteActual();
-    const uid = PREFIJO_UID_EQUIPO + this.equipo?.id;
-    const carrito = cliente?.id === 'invitado'
-      ? (() => { try { return JSON.parse(localStorage.getItem('carritoInvitado') || '[]'); } catch { return []; } })()
-      : (cliente?.carrito || []);
-    return carrito.some((i: any) => i.uidCarrito === uid);
+    return this.carritoEquipo.enCarrito(this.equipo);
   }
 
   /**
@@ -82,12 +65,11 @@ export class ItemEquipoComponent implements OnInit, OnDestroy {
   }
 
   // =====================================================
-  // FOTOS (varias: se pasan con flechas; tocando la foto se ve grande)
+  // FOTOS (varias: se pasan con flechas; tocando la foto se abre el detalle)
   // =====================================================
 
   readonly sinFoto = '../../../../../assets/imagenes/No disponible.png';
   indiceFoto = 0;
-  mostrarGaleria = false;
 
   get fotos(): string[] {
     return fotosDe(this.equipo);
@@ -109,24 +91,9 @@ export class ItemEquipoComponent implements OnInit, OnDestroy {
     this.indiceFoto = i;
   }
 
-  abrirGaleria() {
-    if (!this.fotos.length) return;
-    this.mostrarGaleria = true;
-    this.analytics.verProducto(itemAnalytics(this.equipo, this.precioPesos, 1));
-    document.body.style.overflow = 'hidden';
-  }
-
-  cerrarGaleria() {
-    this.mostrarGaleria = false;
-    document.body.style.removeProperty('overflow');
-  }
-
-  @HostListener('document:keydown', ['$event'])
-  teclado(e: KeyboardEvent) {
-    if (!this.mostrarGaleria) return;
-    if (e.key === 'Escape') this.cerrarGaleria();
-    else if (e.key === 'ArrowRight') this.cambiarFoto(1);
-    else if (e.key === 'ArrowLeft') this.cambiarFoto(-1);
+  /** Detalle del equipo (modal): fotos grandes, datos, carrito y compartir */
+  abrirDetalle() {
+    this.detalleModal.abrirEquipo(this.equipo, this.esMayorista);
   }
 
   /** Nuevo o usado (bien visible en la tarjeta) */
@@ -139,46 +106,13 @@ export class ItemEquipoComponent implements OnInit, OnDestroy {
     return b >= 90 ? 'bien' : b >= 80 ? 'media' : 'baja';
   }
 
-  agregarCarrito() {
+  async agregarCarrito() {
     if (this.agregando || this.enCarrito) return;
-    const cliente = this.generalService.getClienteActual();
-
-    if (!cliente) {
-      const dialogRef = this.dialog.open(LoginComponent, {
-        width: '400px',
-        disableClose: true,
-        backdropClass: 'custom-backdrop',
-        panelClass: 'custom-dialog'
-      });
-      dialogRef.afterClosed().subscribe((clienteLogueado: Cliente) => {
-        if (clienteLogueado) {
-          this.generalService.setCliente(clienteLogueado);
-          localStorage.setItem('cliente', JSON.stringify(clienteLogueado));
-          this.agregar();
-        } else {
-          this.toastService.toastMessage('Debes iniciar sesión o continuar como invitado para agregar productos al carrito.', 'orange', 3000);
-        }
-      });
-      return;
-    }
-    this.agregar();
-  }
-
-  private agregar() {
     this.agregando = true;
-    this.generalService.cargarEquipoCarrito(this.equipo)
-      .then(() => {
-        this.toastService.toastMessage('Equipo agregado al carrito', 'green', 2000);
-        this.analytics.agregarAlCarrito(itemAnalytics(this.equipo, this.precioPesos, 1));
-      })
-      .catch(err => {
-        if (err?.tipo === 'YA_EN_CARRITO') {
-          this.toastService.toastMessage('Este equipo ya está en tu carrito.', 'orange', 2500);
-          return;
-        }
-        console.error('Error al agregar equipo:', err);
-        this.toastService.toastMessage('No se pudo agregar el equipo al carrito. Intentá nuevamente.', 'red', 3000);
-      })
-      .finally(() => this.agregando = false);
+    try {
+      await this.carritoEquipo.agregar(this.equipo, this.precioPesos);
+    } finally {
+      this.agregando = false;
+    }
   }
 }

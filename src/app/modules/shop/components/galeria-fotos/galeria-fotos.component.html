@@ -2,7 +2,7 @@
   <div class="galeria-contenido" (click)="$event.stopPropagation()">
     <button type="button" class="galeria-cerrar" (click)="cerrar.emit()" aria-label="Cerrar">✕</button>
     <div class="galeria-titulo" *ngIf="titulo">{{ titulo }}</div>
-    <div class="galeria-foto">
+    <div class="galeria-foto" (appDeslizar)="cambiar($event)">
       <button type="button" class="flecha izq" *ngIf="lista.length > 1" (click)="cambiar(-1, $event)" aria-label="Foto anterior">‹</button>
       <img [src]="actual" [alt]="titulo">
       <button type="button" class="flecha der" *ngIf="lista.length > 1" (click)="cambiar(1, $event)" aria-label="Foto siguiente">›</button>

@@ -95,11 +95,14 @@
 
           <div class="compra-detalle" *ngIf="abiertas.has(c.clave)">
             <ul class="items" *ngIf="c.items.length">
-              <li *ngFor="let i of c.items"><span class="cant">{{ i.cantidad }}×</span> {{ i.nombre }}</li>
+              <li *ngFor="let i of c.items">
+                <span class="item-nombre"><span class="cant">{{ i.cantidad }}×</span> {{ i.nombre }}</span>
+                <span class="item-pagado" *ngIf="i.pagado !== null">{{ i.pagado | currency:'ARS':'symbol-narrow':'1.0-2' }}</span>
+              </li>
             </ul>
             <p *ngFor="let d of c.detalles" class="dato">{{ d }}</p>
             <p *ngIf="!c.items.length && !c.detalles.length" class="dato">Sin más detalle.</p>
-            <a *ngIf="c.linkPago" [routerLink]="c.linkPago" class="btn btn-outline-dark btn-sm mt-1">💳 Ver el pago / subir comprobante</a>
+            <a *ngIf="c.linkPago" [routerLink]="c.linkPago" class="btn btn-outline-dark btn-sm mt-1">{{ c.textoLinkPago || '💳 Ver el pago / subir comprobante' }}</a>
           </div>
         </li>
       </ul>
@@ -124,8 +127,8 @@
         <!-- Resumen -->
         <div class="cc-resumen">
           <div class="cc-saldo" [class.al-dia]="cc.saldo <= 0">
-            <span class="cc-etiqueta">{{ cc.saldo > 0 ? 'Saldo a pagar' : 'Estás al día' }}</span>
-            <span class="cc-monto">{{ cc.saldo | currency:'ARS':'symbol-narrow':'1.0-2' }}</span>
+            <span class="cc-etiqueta">{{ cc.saldo > 0 ? 'Saldo a pagar' : cc.saldo < -0.004 ? 'Saldo a tu favor' : 'Estás al día' }}</span>
+            <span class="cc-monto">{{ (cc.saldo < 0 ? -cc.saldo : cc.saldo) | currency:'ARS':'symbol-narrow':'1.0-2' }}</span>
           </div>
           <div class="cc-dato">
             <span class="cc-etiqueta">Comprado a cuenta</span>
@@ -363,10 +366,20 @@
               <span *ngIf="r.estado === 'lista' && r.fechaListo"><i class="fas fa-check"></i> Listo desde {{ r.fechaListo | date:'dd/MM/yyyy' }}</span>
               <span *ngIf="r.fechaEntrega"><i class="fas fa-box-open"></i> Entregado {{ r.fechaEntrega | date:'dd/MM/yyyy' }}</span>
               <span *ngIf="r.presupuesto"><i class="fas fa-receipt"></i> {{ r.estado === 'entregada' ? 'Total' : 'Presupuesto' }} {{ r.presupuesto | currency:'ARS':'symbol-narrow':'1.0-0' }}</span>
-              <span *ngIf="r.esGarantia" class="text-primary"><i class="fas fa-shield-alt"></i> Reingreso por garantía</span>
-              <span *ngIf="r.garantiaHasta" [class.text-success]="r.enGarantia" [class.text-muted]="!r.enGarantia">
-                <i class="fas fa-shield-alt"></i> {{ r.enGarantia ? 'En garantía hasta' : 'Garantía vencida el' }} {{ r.garantiaHasta | date:'dd/MM/yyyy' }}
+            </div>
+            <!-- 🛡 Garantía -->
+            <div class="rep-garantia" [ngClass]="'gar-' + r.garantia" [ngSwitch]="r.garantia">
+              <i class="fas" [ngClass]="r.garantia === 'vigente' ? 'fa-shield-alt' : r.garantia === 'sin' ? 'fa-minus-circle' : 'fa-shield-alt'"></i>
+              <span *ngSwitchCase="'vigente'">
+                <strong>En garantía</strong> · {{ plazoGarantia(r.diasGarantia) || 'con garantía' }}<ng-container *ngIf="r.garantiaHasta">, hasta el {{ r.garantiaHasta | date:'dd/MM/yyyy' }}</ng-container>
+                <small *ngIf="r.diasRestantes !== null">({{ r.diasRestantes === 0 ? 'vence hoy' : r.diasRestantes === 1 ? 'queda 1 día' : 'quedan ' + r.diasRestantes + ' días' }})</small>
               </span>
+              <span *ngSwitchCase="'vencida'">
+                <strong>Garantía vencida</strong><ng-container *ngIf="r.diasGarantia"> · era de {{ plazoGarantia(r.diasGarantia) }}</ng-container><ng-container *ngIf="r.garantiaHasta">, venció el {{ r.garantiaHasta | date:'dd/MM/yyyy' }}</ng-container>
+              </span>
+              <span *ngSwitchCase="'pendiente'"><strong>Con garantía de {{ plazoGarantia(r.diasGarantia) }}</strong> · empieza a correr cuando retirás el equipo</span>
+              <span *ngSwitchCase="'sin-plazo'"><strong>Con garantía</strong> · consultá el plazo en el local</span>
+              <span *ngSwitchDefault>Sin garantía</span>
             </div>
             <a class="rep-link" [routerLink]="['/consulta', r.id]">Ver el estado de la orden <i class="fas fa-chevron-right"></i></a>
           </div>

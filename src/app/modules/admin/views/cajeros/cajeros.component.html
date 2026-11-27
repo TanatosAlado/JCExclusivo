@@ -67,14 +67,10 @@
               <span *ngIf="c.activo === false" class="estado baja"><i class="fas fa-ban"></i> Dado de baja</span>
             </td>
             <td class="text-end acciones">
-              <ng-container *ngIf="c.activo !== false">
-                <button mat-icon-button type="button" (click)="editar(c)" title="Editar">
-                  <i class="fas fa-pen"></i>
-                </button>
-                <button mat-icon-button type="button" (click)="darDeBaja(c)" title="Dar de baja">
-                  <i class="fas fa-user-slash"></i>
-                </button>
-              </ng-container>
+              <div class="acciones-tabla" *ngIf="c.activo !== false">
+                <button type="button" class="accion-tabla editar" (click)="editar(c)" title="Editar"><i class="fa-solid fa-pen"></i></button>
+                <button type="button" class="accion-tabla eliminar" (click)="darDeBaja(c)" title="Dar de baja"><i class="fa-solid fa-user-slash"></i></button>
+              </div>
               <button *ngIf="c.activo === false" mat-stroked-button type="button" (click)="reactivar(c)">
                 <i class="fas fa-undo"></i> Reactivar
               </button>

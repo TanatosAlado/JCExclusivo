@@ -1,0 +1,80 @@
+<div class="st">
+
+  <!-- Encabezado -->
+  <header class="st-hero">
+    <div class="container">
+      <span class="st-etiqueta">🔧 Taller propio</span>
+      <h1>Servicio técnico</h1>
+      <p class="st-intro">{{ contenido.intro }}</p>
+      <div class="st-acciones">
+        <button *ngIf="cotizadorVisible" type="button" class="btn st-btn-claro" (click)="irA('st-cotizador')">Cotizá tu reparación</button>
+        <button *ngIf="numeroWhatsapp" type="button" class="btn st-btn-wsp" (click)="consultar()">
+          <i class="fab fa-whatsapp"></i> Consultar por WhatsApp
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="container st-cuerpo">
+
+    <!-- Servicios -->
+    <section class="st-bloque">
+      <h2>Qué reparamos</h2>
+      <div class="st-servicios">
+        <div class="st-servicio" *ngFor="let s of contenido.servicios">
+          <span class="st-icono" aria-hidden="true">{{ s.icono || '🔧' }}</span>
+          <div>
+            <h3>{{ s.titulo }}</h3>
+            <p *ngIf="s.detalle">{{ s.detalle }}</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Cómo trabajamos -->
+    <section class="st-bloque">
+      <h2>Cómo trabajamos</h2>
+      <ol class="st-pasos">
+        <li *ngFor="let p of pasos; let i = index">
+          <span class="st-paso-num">{{ i + 1 }}</span>
+          <div>
+            <strong>{{ p.icono }} {{ p.titulo }}</strong>
+            <p>{{ p.detalle }}</p>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <!-- Garantía -->
+    <section class="st-bloque st-garantia">
+      <h2>🛡️ Garantía</h2>
+      <ng-container *ngIf="contenido.garantias.length; else garantiaGeneralTpl">
+        <p class="st-sub">Todas nuestras reparaciones tienen garantía:</p>
+        <div class="st-garantias">
+          <div class="st-garantia-fila" *ngFor="let g of contenido.garantias">
+            <span>{{ g.reparacion }}</span>
+            <strong>{{ g.plazo }}</strong>
+          </div>
+        </div>
+      </ng-container>
+      <ng-template #garantiaGeneralTpl>
+        <p class="st-sub">{{ garantiaGeneral }}</p>
+      </ng-template>
+      <p *ngIf="contenido.notaGarantia" class="st-nota">{{ contenido.notaGarantia }}</p>
+    </section>
+
+    <!-- Cotizador -->
+    <section *ngIf="cotizadorVisible" class="st-bloque" id="st-cotizador">
+      <h2>Cotizá tu reparación</h2>
+      <p class="st-sub">Elegí tu equipo y qué hay que reparar: te mostramos el precio de los repuestos y nos lo mandás por WhatsApp.</p>
+      <!-- (si está apagado, el cotizador ya muestra su aviso de "vista previa" a los admins) -->
+      <app-cotiza-reparacion [embebido]="true"></app-cotiza-reparacion>
+    </section>
+
+    <!-- Cierre -->
+    <section class="st-cierre" *ngIf="numeroWhatsapp">
+      <p>¿Tenés otra consulta o no encontrás tu equipo?</p>
+      <button type="button" class="btn st-btn-wsp" (click)="consultar()"><i class="fab fa-whatsapp"></i> Escribinos por WhatsApp</button>
+    </section>
+  </div>
+</div>

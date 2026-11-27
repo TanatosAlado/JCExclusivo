@@ -9,6 +9,7 @@ import { InfoEmpresaService } from '../../services/info-empresa.service';
 import { esItemEquipo, detalleEquipo, subtotalesCarrito, cotizacionEquipos } from '../../utils/equipos-tienda';
 declare var bootstrap: any;
 
+import { FamiliaColor, familiaPorId, muestraFamilia } from '../../utils/familias-color';
 @Component({
   selector: 'app-carrito',
   templateUrl: './carrito.component.html',
@@ -20,7 +21,20 @@ export class CarritoComponent {
   carrito: any[] = []; // ✅ siempre vamos a trabajar con este array
   userLogueado = localStorage.getItem('mail');
   valorParaSumarPunto: number = 200;
-  montoMinimoMayorista: number = 50000;
+  /** Montos de Gestiones → Vouchers (configuracion/montosMayorista) */
+  private montosMayorista: { minimoPrimeraCompra?: number; minimoFuturasCompras?: number } | null = null;
+
+  /**
+   * Compra mínima del mayorista: se calcula al momento con el cliente ya cargado
+   * (antes se calculaba una sola vez y, si el cliente llegaba después, quedaba el valor fijo de 50.000).
+   */
+  get montoMinimoMayorista(): number {
+    if (!this.montosMayorista || !this.cliente?.esMayorista) return 0;
+    const m = this.cliente.mayoristaActivado
+      ? this.montosMayorista.minimoFuturasCompras
+      : this.montosMayorista.minimoPrimeraCompra;
+    return Number(m) || 0;
+  }
   dolar: number = 1;
 
   constructor(
@@ -54,13 +68,7 @@ export class CarritoComponent {
     }
 
     if (montoMayorista) {
-      if (this.cliente && this.cliente.esMayorista) {
-        if (this.cliente.mayoristaActivado) {
-          this.montoMinimoMayorista = montoMayorista.minimoFuturasCompras;
-        } else {
-          this.montoMinimoMayorista = montoMayorista.minimoPrimeraCompra;
-        }
-      }
+      this.montosMayorista = montoMayorista;
     } else {
       console.warn('⚠️ No se encontró configuración de monto mínimo mayorista en Firestore. Usando valor por defecto.');
     }
@@ -94,10 +102,31 @@ export class CarritoComponent {
   //FUNCION PARA AUMENTAR EN UNO LA CANTIDAD DEL PRODUCTO EN EL CARRO
   aumentarCantidad(producto: any): void {
     if (esItemEquipo(producto)) return;   // un equipo es una unidad única
+    if (!this.puedeSumar(producto)) return;
     producto.cantidad++;
     this.guardarCambiosCarrito();
     this.carritoService.actualizarCantidadProductos(this.cliente);
   }
+
+  /**
+   * ¿Se puede sumar una unidad a este renglón? Con color a elección el stock es del producto,
+   * así que cuentan todas las familias que ya están en el carrito.
+   */
+  puedeSumar(producto: any): boolean {
+    const stock = Number(producto?.stock);
+    if (!(stock > 0)) return true;   // renglones viejos sin dato de stock: no se bloquea
+    const enCarrito = (producto?.familiaColor || producto?.observaciones)
+      ? this.carrito.filter(i => i?.id === producto.id && !i?.equipoId).reduce((a, i) => a + (Number(i?.cantidad) || 0), 0)
+      : Number(producto?.cantidad) || 0;
+    return enCarrito < stock;
+  }
+
+  /** 🎨 Familia elegida (color a elección) */
+  familiaDe(producto: any): FamiliaColor | null {
+    return familiaPorId(producto?.familiaColor);
+  }
+
+  readonly muestraFamilia = muestraFamilia;
 
   //ACTUALIZAR CAMBIOS EN EL CARRITO DEL CLIENTE
   guardarCambiosCarrito() {

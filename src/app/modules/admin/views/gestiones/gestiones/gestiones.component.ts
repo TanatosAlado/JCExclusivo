@@ -1,4 +1,6 @@
-import { Component } from '@angular/core';
+import { Component, OnDestroy } from '@angular/core';
+import { Subscription } from 'rxjs';
+import { AlertaStockService } from 'src/app/shared/services/alerta-stock.service';
 import { Router } from '@angular/router';
 import { AuthService } from 'src/app/modules/auth/services/auth.service';
 import { PermisosService } from 'src/app/core/permisos.service';
@@ -18,7 +20,7 @@ const CARD_PERMISOS = {
   templateUrl: './gestiones.component.html',
   styleUrls: ['./gestiones.component.css']
 })
-export class GestionesComponent {
+export class GestionesComponent implements OnDestroy {
 
   gestiones = [
     {
@@ -103,6 +105,13 @@ export class GestionesComponent {
       ruta: '/gestiones/empresa',
     },
     {
+      titulo: 'Fondo de la tienda',
+      descripcion: 'Imagen de fondo de la tienda y su opacidad',
+      icono: 'fa-solid fa-image',
+      ruta: '/gestiones/fondo',
+      seccion: 'empresa',   // mismo permiso que Información de la empresa
+    },
+    {
       titulo: 'Banner',
       descripcion: 'Gestión de banner',
       icono: 'fas fa-image',
@@ -126,6 +135,13 @@ export class GestionesComponent {
       descripcion: 'Ventas en cuotas: créditos vigentes, cuotas en tiempo o vencidas y pagos',
       icono: 'fas fa-home',
       ruta: '/gestiones/creditos',
+      seccion: 'cuentas',   // mismo permiso que Cuentas corrientes
+    },
+    {
+      titulo: 'Señas y notas de crédito',
+      descripcion: 'Plata a favor de los clientes: señas de equipos y notas de crédito del plan canje',
+      icono: 'fas fa-hand-holding-usd',
+      ruta: '/gestiones/senas',
       seccion: 'cuentas',   // mismo permiso que Cuentas corrientes
     },
     {
@@ -172,8 +188,24 @@ export class GestionesComponent {
     private router: Router,
     private authService: AuthService,
     private permisos: PermisosService,
-    private solicitudesMayoristas: SolicitudesMayoristasService
+    private solicitudesMayoristas: SolicitudesMayoristasService,
+    private alertaStock: AlertaStockService
   ) { }
+
+  /** 📉 Productos con stock bajo (número amarillo en la tarjeta de Productos) */
+  stockBajo: number | null = null;
+  private subStock?: Subscription;
+
+  ngOnDestroy(): void {
+    this.subStock?.unsubscribe();
+  }
+
+  /** El número amarillo lleva directo a la lista con el filtro "Stock bajo" */
+  verStockBajo(evento: Event): void {
+    evento.preventDefault();
+    evento.stopPropagation();
+    this.router.navigate(['/gestiones/productos'], { queryParams: { stockBajo: 1 } });
+  }
 
   /** Número rojo en la tarjeta "Solicitudes mayoristas" */
   private async contarSolicitudesPendientes() {
@@ -196,6 +228,7 @@ export class GestionesComponent {
       });
       if (superAdmin) this.visibles = [...this.visibles, CARD_PERMISOS];
       this.contarSolicitudesPendientes();
+      this.subStock = this.alertaStock.cantidadBajo$.subscribe(n => this.stockBajo = n);
     } catch (e) {
       console.error('No se pudieron verificar los permisos', e);
       this.visibles = [];
